@@ -1,5 +1,9 @@
 # Usage
 
+## Autonomous repair
+
+Use `/maw-execute-task TASK-003 --autonomous` to give `full` or `small-fix` one additional fixer → QA round when QA reports proven, fixable P0/P1 blockers. The original criteria still apply, and an unresolved verdict leaves the task blocked. If a required check cannot run because an external prerequisite is unavailable, the task blocks without spending the repair round. It does not authorize merge, push, premium spend, or work on another task. To keep processing independent tasks after a block, explicitly authorize queue-wide work.
+
 ## Choosing a mode
 
 The mode table with costs is in the [README](../README.md#modes).

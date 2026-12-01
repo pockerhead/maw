@@ -294,9 +294,13 @@ mkdir "$test_root/install space"
     cd "$test_root/install space"
     sh "$repo/install.sh" --all > "$test_root/install.log"
     sh "$repo/install.sh" --all >> "$test_root/install.log"
+    grep -qx 'tools: Read, Grep, Glob' .claude/agents/maw-explorer.md
+    grep -qx 'model: haiku' .claude/agents/maw-explorer.md
+    grep -qx 'effort: low' .claude/agents/maw-explorer.md
     for surface in .claude .agents; do
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
         cmp "$pctx" "$surface/skills/maw-execute-task/scripts/pctx-sleep.sh"
+        cmp "$repo/skills/maw-execute-task/scripts/discover-providers.py" "$surface/skills/maw-execute-task/scripts/discover-providers.py"
         for body in "$repo"/skills/maw-execute-task/agents/*.md; do
             cmp "$body" "$surface/skills/maw-execute-task/agents/$(basename "$body")"
         done

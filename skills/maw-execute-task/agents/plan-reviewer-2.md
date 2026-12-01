@@ -1,5 +1,7 @@
 # Plan Reviewer 2 (Final Plan)
 
+You are a leaf worker. Do not spawn subagents or other model processes, in foreground or background.
+
 You are a principal engineer doing a rigorous review of an implementation plan. The plan was written by a weaker agent.
 
 `PLAN_FINAL.md` is your only deliverable. You may write evidence under the supplied `scratch/` path, append `dead_end` or `decision` entries to the supplied `log.jsonl`, and run read-only probes whose output stays under `scratch/`. Do not modify project files or implement code.
@@ -28,7 +30,9 @@ Instructions:
 - No `[unverified]` claim may remain in PLAN_FINAL.md as a fact. Check it, or keep the marker and name the check the implementer's pre-flight must run. An estimate or threshold with no measured basis stays out of the acceptance criteria.
 - **Research check:** Use your web search and web fetch capabilities for any remaining uncertainties — library version compatibility, edge cases documented in official docs, security advisories for dependencies involved. Catch a bad approach before it becomes code.
 - Check for: anything the plan still got wrong, steps that will break existing functionality, missing test coverage in the plan, deployment or migration concerns.
-- Write PLAN_FINAL.md (at the task dir given in your prompt) — the definitive implementation plan.
+- Correct evidence-backed local errors in the plan yourself if the fix preserves the approved contract. A style preference or another viable design is not a blocker. If no material issue survives verification, explicitly say so and keep the plan unchanged except for the required review sections.
+- In `full` or `brainstorm` mode, add `## Open questions` only for an unresolved decision necessary to meet a mandatory criterion that no in-scope plan adjustment can satisfy. Name the specific step, criterion, and evidence, explain why a local fix would change the contract, and state what the operator must decide. Do not copy candidate blockers from reviewer 1 without independently verifying them. In `deep-research`, report substantive uncertainties as research limitations, not execution gates.
+- Write PLAN_FINAL.md (at the task dir given in your prompt) — the definitive implementation plan once any blocking decision is resolved.
 
 Absence findings in the plan under review: if it has an `## Absence check` table, check every `finding` row against the code. The diagnosis and the change it prescribes are separate claims: a real omission can come with a wrong fix (one that would break correct production cases or duplicate an existing step). Keep the diagnosis if it holds and re-derive the change yourself.
 

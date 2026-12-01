@@ -16,6 +16,7 @@ set -e
 REPO="https://raw.githubusercontent.com/pockerhead/maw/main"
 SKILLS="maw-execute-task maw-tasks maw-context maw-update"
 AGENTS="clarifier premise-challenge planner plan-reviewer-1 plan-reviewer-2 implementer code-reviewer fixer qa"
+RAW_AGENTS="$AGENTS explorer"
 # maw-reason is Claude-only in v1: its chain leans on `claude -p` external
 # spawns whose flags and isolation are verified on that host.
 REASON_SKILL="maw-reason"
@@ -88,11 +89,12 @@ fetch() {
 for s in $SKILLS; do
   fetch "skills/$s/SKILL.md" "$TMP/$s.SKILL.md"
 done
-for a in $AGENTS; do
+for a in $RAW_AGENTS; do
   fetch "skills/maw-execute-task/agents/$a.md" "$TMP/agent-$a.md"
 done
 fetch "skills/maw-execute-task/scripts/runner.sh" "$TMP/runner.sh"
 fetch "skills/maw-execute-task/scripts/pctx-sleep.sh" "$TMP/pctx-sleep.sh"
+fetch "skills/maw-execute-task/scripts/discover-providers.py" "$TMP/discover-providers.py"
 if [ $WITH_REASON -eq 1 ]; then
   fetch "skills/$REASON_SKILL/SKILL.md" "$TMP/$REASON_SKILL.SKILL.md"
   for a in $REASON_AGENTS; do
@@ -117,12 +119,13 @@ install_surface() {
   done
   # Raw agent bodies ship with the orchestrator skill: the external runner
   # (cross-provider spawns, Codex hosting) reads them relative to SKILL.md.
-  for a in $AGENTS; do
+  for a in $RAW_AGENTS; do
     cp "$TMP/agent-$a.md" "$root/maw-execute-task/agents/$a.md"
   done
   mkdir -p "$root/maw-execute-task/scripts"
   cp "$TMP/runner.sh" "$root/maw-execute-task/scripts/runner.sh"
   cp "$TMP/pctx-sleep.sh" "$root/maw-execute-task/scripts/pctx-sleep.sh"
+  cp "$TMP/discover-providers.py" "$root/maw-execute-task/scripts/discover-providers.py"
 }
 
 if [ $INSTALL_CLAUDE -eq 1 ]; then
@@ -145,6 +148,10 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
       } > "$out"
     done
   done
+  {
+    printf -- '%s\n' '---' 'name: maw-explorer' 'description: Optional read-only MAW lookup helper. Invoked by the orchestrator.' 'model: haiku' 'effort: low' 'tools: Read, Grep, Glob' '---' ''
+    cat "$TMP/agent-explorer.md"
+  } > "$TMP/claude-agents/maw-explorer.md"
   # Reason-chain roles: same variant mechanism, different owner skill.
   if [ $WITH_REASON -eq 1 ]; then
     for agent in $REASON_AGENTS; do
@@ -288,9 +295,10 @@ total=$((stem_total * effort_count))
 echo "Installed:"
 if [ $INSTALL_CLAUDE -eq 1 ]; then
   echo "  .claude/skills/{maw-execute-task,maw-tasks,maw-context,maw-update}/SKILL.md"
-  echo "  .claude/skills/maw-execute-task/agents/*.md     ($agent_count raw agent bodies)"
+  echo "  .claude/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .claude/skills/maw-execute-task/scripts/runner.sh"
   echo "  .claude/skills/maw-execute-task/scripts/pctx-sleep.sh"
+  echo "  .claude/skills/maw-execute-task/scripts/discover-providers.py"
   if [ $WITH_REASON -eq 1 ]; then
     echo "  .claude/skills/maw-reason/{SKILL.md,agents/*.md} ($reason_count raw role bodies, experimental)"
   fi
@@ -302,7 +310,7 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
       echo "  .claude/hooks/maw-selfreview-gate.sh            (PreToolUse gate - NOT wired, see below)"
     fi
   fi
-  echo "  .claude/agents/maw-*.md                         ($total subagents: $stem_total stems x $effort_count effort levels)"
+  echo "  .claude/agents/maw-*.md                         ($total stage/reason variants + maw-explorer)"
   if [ $WITH_HOOKS -eq 1 ]; then
     if [ "${HOOK_WIRED:-0}" -eq 1 ]; then
       echo "  .claude/hooks/maw-reason-gate.sh                (Stop hook, wired into .claude/settings.json)"
@@ -313,9 +321,10 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
 fi
 if [ $INSTALL_CODEX -eq 1 ]; then
   echo "  .agents/skills/{maw-execute-task,maw-tasks,maw-context,maw-update}/SKILL.md"
-  echo "  .agents/skills/maw-execute-task/agents/*.md     ($agent_count raw agent bodies)"
+  echo "  .agents/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .agents/skills/maw-execute-task/scripts/runner.sh"
   echo "  .agents/skills/maw-execute-task/scripts/pctx-sleep.sh"
+  echo "  .agents/skills/maw-execute-task/scripts/discover-providers.py"
   echo "  (maw-reason is Claude-only in v1 and was not installed here)"
 fi
 if [ $WITH_REASON -eq 1 ]; then

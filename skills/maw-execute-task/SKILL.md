@@ -2,7 +2,7 @@
 name: maw-execute-task
 description: |
   Adversarial multi-agent development pipeline. Use when the user says "take the next task", "work through tasks", "run the pipeline", or wants to implement a task from the task board with full planning, review, implementation, and QA cycle.
-  Supports flags: --worktree (force worktree mode), --no-worktree (force branch-only mode). These override the saved setting for the current run only.
+  Supports flags: --worktree (force worktree mode), --no-worktree (force branch-only mode), --autonomous (one additional fixer/QA round on fixable QA blockers). These apply to the current run only.
   Supports positional arg: a task number or ID (e.g. `/maw-execute-task 3`, `/maw-execute-task TASK-003`) to run a specific task out of priority order instead of picking the highest-priority pending task.
   Model-invocation is guarded: if invoked by the model rather than an explicit user command, the auto-invoke guard applies (see Invocation guard) — confirmation is required before any state change unless the user disabled the guard in maw/settings.json.
 ---
@@ -36,6 +36,11 @@ Agent names everywhere are the agent file stems: `clarifier`, `premise-challenge
 - `default_provider`: `"host"` (literal, default) = the harness this orchestrator is running in; or pin to `"claude"` / `"codex"`.
 - `providers.<p>.default_model` / `default_effort`: per-provider defaults, used whenever an agent resolves to provider `<p>` without an explicit model/effort of its own.
 - `agents.<name>`: an **atomic partial profile** for one agent — any of `provider`, `model`, `effort`. Values set here are *explicit* (see Step 0.6 resolution). Omitted fields inherit.
+- `agents.<name>.launcher` (optional, experimental): an absolute path to the operator's trusted, headless Claude-compatible launcher outside the repository. This is a per-agent transport override, not a model/provider name; it is valid only with resolved `provider: "claude"` and an explicit per-agent model. See Step 0.6.
+- `agents.explorer` (optional): profile for the read-only helper below, not a task stage or `task.md` override target. Defaults to `claude/haiku/low` on a Claude host or `codex/gpt-6-luna/low` on a Codex host. Resolve explicit overrides under Step 0.6 and keep this role on a cheap tier; never inherit a task-wide expensive model for it.
+- `provider_discovery` (optional): `bin_dir` is an absolute directory to inventory; `launcher_globs` is a nonempty array of basename globs that replaces the default `claude-*` / `claudex*` scan. Discovery is advisory and never authorizes a launcher.
+- `model_costs` (optional): model ID → `{ "input": number, "output": number, "cache_read": number }`, in USD per million tokens, operator-supplied for the effective route. Require finite nonnegative numbers for all three fields before quoting a rate. Ignore a rate if the same model ID has different pricing on the selected route. Do not fetch or silently invent missing prices.
+- `planning_targets` (optional): positive integers `tool_calls` (default 60) and `context_tokens` (default 150000) for slicing and handoffs, not runtime enforcement. Invalid individual targets fall back to their defaults with a warning.
 - `spawn_timeout_min`: wall-clock cap per external spawn (default 30).
 - `shared_memory` (optional, default `true`): `false` turns off the task-folder shared memory — `transcripts/`, `scratch/`, `log.jsonl` — for every stage of the run. It trades cross-stage evidence for fewer tokens per stage; the exact off-behavior is defined once, in the Shared memory section.
 - `runner_progress` (optional, default `true`): `false` makes external spawns run with `MAW_RUNNER_PROGRESS=0`, so `scripts/runner.sh` prints only its start and exit lines instead of live event types. The capture file, exit codes, and `runner/` records are unchanged.
@@ -113,8 +118,8 @@ You are the orchestrator. Do not implement anything yourself. Your job is to spa
 
 **Dispatch rule.** Each agent resolves to an atomic profile `(provider, model, effort)` per Step 0.6. How you spawn depends on whether that provider is the harness you are running in:
 
-- **Native path** (resolved provider == host harness, hosted in Claude Code): Task tool with named subagents, exactly as below. This is today's behavior — same dispatch, same resolved profiles — when everything resolves to claude.
-- **External path** (resolved provider != host harness, or you are hosted in Codex — see the Hosting section): a one-shot CLI spawn per the **External runner contract** section. The spawn prompt *content* is identical on both paths; only the transport differs.
+- **Native path** (resolved provider == host harness, hosted in Claude Code, no explicit launcher): Task tool with named subagents, exactly as below. Existing profiles without a launcher are unchanged.
+- **External path** (resolved provider != host harness, hosted in Codex, or an explicit launcher is set): a one-shot CLI spawn per the **External runner contract** section. The spawn prompt *content* is identical on both paths; only the transport differs.
 
 **Native path — agents are named subagents**, generated at install into `.claude/agents/` as `maw-<stem>-<effort>.md` (9 stems × 5 effort levels). Their bodies are static role prompts — you do **not** read them. For each step you call the Task tool with:
 
@@ -123,6 +128,8 @@ You are the orchestrator. Do not implement anything yourself. Your job is to spa
 - `prompt` = the **dynamic spawn prompt** you build for that stem (see "How to build a spawn prompt" below). This is the only thing carrying paths, artifacts, per-mode source, and the project-context overlay — the static body has none of it.
 
 The per-step instructions below are written in native-path vocabulary (`subagent_type=...`). When a step's resolved provider takes the external path, build the same spawn prompt and hand it to the external runner instead; everything else about the step (mode gates, artifact checks, follow-ups) is unchanged.
+
+**Join every spawn.** Only the orchestrator delegates. All stage agents and the explorer are leaves: no subagents or other model processes, foreground or background. For native dispatch, request foreground (`run_in_background: false` if exposed); if the harness returns a handle anyway, wait for the terminal completion instead of advancing or ending the turn. Never explicitly detach a stage. Invoke `runner.sh` as a joined foreground operation, including explorer; the runner's internal child is supervised and `wait`ed, not fire-and-forget. Cancellation must still follow the existing whole-process-tree contract.
 
 ### Shared memory (transcripts, scratch, log)
 
@@ -316,7 +323,7 @@ Only these end a turn legitimately: a blocking question (below), a FAIL-class ga
 
 **Blocking vs non-blocking questions.** A question is **blocking** only if the next stage cannot be spawned without the answer:
 
-- an agent's own `## Open questions` relay — clarifier (Step 2), planner (Step 3): the spec or plan is incomplete until answered;
+- an agent's own `## Open questions` relay — clarifier (Step 2), planner (Step 3), or final plan reviewer (Step 5, evidence-backed product decision only): the spec or plan is incomplete until answered;
 - a FAIL verdict, `PREMISE SUSPECT`, or `PLAN_BLOCKED`;
 - an irreversible or outward-facing action the Rules already gate: merging, pushing, deleting a branch, a cost-tier confirmation.
 
@@ -394,12 +401,23 @@ Append these role clauses to the selected block: implementer writes every self-c
 A stage's cost is roughly its number of calls times its average context, because every call re-reads the whole context from the prompt cache. Context grows with every tool result, so a long agent pays almost quadratically. Measured on one project, one night of runs: cache reads were 860M of about 900M input-side tokens, and 77 % of stage cache writes were full context rewrites after a pause longer than five minutes, mostly agents waiting on builds. One implementer ran 291 calls and grew to 728k context. The levers, in order of measured effect:
 
 - **Cache lifetime (Claude native stages).** The default prompt-cache lifetime is five minutes, and any wait longer than that (a build, a test suite, a sleep loop) makes the next call rewrite the whole context. With `"subagentPromptCacheTtl": "1h"` in the Claude Code settings (`~/.claude/settings.json`, applied after a restart), the same project measured about half the cost per call (partly from a different task mix that day) and no rewrites after long pauses. Recommend it to the user once if it is absent; it is the user's setting, never write it yourself.
-- **Slice long implementations.** When `PLAN_FINAL.md` has more than about three independent steps or step groups, split it into slices and spawn one fresh implementer per slice, aiming for each stage to end below about 300–400k context. A fresh agent re-reads perhaps 100k, which is cheaper than carrying 600k through a hundred more calls. Add to that implementer's prompt, after the inlined plan: `Slice <k>/<N>: plan steps <a>–<b>. Earlier slices are committed (<hash>) and summarized in IMPL_SUMMARY.md; do not redo them.` After each slice, commit its code (see Rules) and check its section of `IMPL_SUMMARY.md` for `Verdict: PLAN_BLOCKED`, which stops the pipeline exactly as in Step 6. Each slice is a fresh spawn with its own attempt number, metrics row (`implementer (slice k/N)`), and transcript. The same split applies to a fixer round whose findings fall into unrelated groups. The saving of slicing itself is not yet measured; keep the context target, not the slice count, as the rule.
+- **Slice long implementations.** When `PLAN_FINAL.md` has more than about three independent steps or step groups, split it into slices and spawn one fresh implementer per slice, aiming for each stage to stay within the configured planning context target. A fresh agent re-reads perhaps 100k, which is cheaper than carrying 600k through a hundred more calls. Add to that implementer's prompt, after the inlined plan: `Slice <k>/<N>: plan steps <a>–<b>. Earlier slices are committed (<hash>) and summarized in IMPL_SUMMARY.md; do not redo them.` After each slice, commit its code (see Rules) and check its section of `IMPL_SUMMARY.md` for `Verdict: PLAN_BLOCKED`, which stops the pipeline exactly as in Step 6. Each slice is a fresh spawn with its own attempt number, metrics row (`implementer (slice k/N)`), and transcript. The same split applies to a fixer round whose findings fall into unrelated groups. The saving of slicing itself is not yet measured; keep the context target, not the slice count, as the rule.
 - **Prefer a fresh resume over a cold continuation** (see Freshness and same-goal continuity).
+- **Bound exploration.** Use the optional Explorer contract below for a narrow lookup that would otherwise dominate a stage.
+- **Bound handoffs.** Start with a short, stable role prompt and task pointers rather than inlining background; large evidence already belongs in task-local `scratch/`. Use `planning_targets.tool_calls` / `planning_targets.context_tokens` (defaults 60 / 150k) as planning targets, not hard limits or acceptance gates. If usage is visible and a natural slice boundary is available, pass on the verified results and start the next slice fresh, not mid-check. Use actual call counts and context measurements to tune the targets; do not claim prompt text enforces a runtime cap.
 - **Heavy tests belong to QA.** Implementer and fixer bodies run only the tests on their path; if a project's slow suites need naming, the PCTX overlay names them.
 - **Not a lever:** PCTX and the shared-memory block are a few percent of a stage's context. Pre-inject only the domains a stage needs, but do not trim normative rules to save tokens.
 
 Never cut, to save tokens, a gate that guards a silent defect: the human eye gate, pre-flight evidence for silent-error classes, or the QA pass over the whole diff.
+
+### Optional Explorer — narrow read-only lookup
+
+Only the orchestrator may spawn `explorer`, after Step 1 and before an enabled Step 3 (planner), Step 6 (implementer or slice), or Step 8 (fixer). Use it for a concrete missing map of a subsystem, not on every run. Do not feed explorer output to premise challenge, either plan reviewer, code review, or QA; those stages gather primary evidence independently. No workers call it and it does not delegate.
+
+- Give it the absolute work root, exact identifiers or paths, one question, and the evidence expected. Do not pass prior transcripts, log, full overlay, or rejection history. Budget five search iterations and 2,000 output tokens as prompt limits.
+- Native Claude: call installed `maw-explorer` with the resolved model and `Read`, `Grep`, `Glob` only. If its fixed `low` frontmatter cannot honor an explicit effort override, use a verified external profile instead or skip. External on either host: load the installed `agents/explorer.md`, use the normal runner and isolation flags, and capture the final text with artifact `-` (no child write expected). Claude external: restrict built-ins with `--tools Read,Grep,Glob` and isolate MCP with `--strict-mcp-config --mcp-config '{"mcpServers":{}}'`. Codex external: use `-s read-only` instead of `workspace-write`, disable web search (`-c web_search=\"disabled\"` with the inner quotes retained), and disable app and multi-agent features supported by the installed version (e.g. `--disable apps --disable multi_agent --disable multi_agent_v2`). Do not launch if effective configuration enables remote, mutating or delegation tools. For either external path, require normal route approval and transport preflight before using the profile; if the read-only variant is unavailable, skip rather than relax permissions.
+- Join the spawn, check its terminal result, and treat its output as pointers, not evidence. Inline a short report in the next eligible worker's prompt. For a larger useful report, **the orchestrator** writes it under the task's `scratch/` and hands off only the path; with shared memory off, pass a bounded inline extract or omit it. The receiving worker reopens cited files and checks omissions independently.
+- Optional failure is not a stage failure: no retry, status change, or `SPAWN_FAILURE.md`. Record usage and outcome, archive the external capture and native transcript where shared memory is on, and continue without the helper. Reserve unique `explorer` archives under the calling step number. No explorer `log.jsonl` entries.
 
 ### External runner contract (used whenever a stage's resolved provider takes the external path)
 
@@ -495,7 +513,7 @@ Applied as success criterion 4 on both native and external paths. "Fresh" = crea
 | implementer | `IMPL_SUMMARY.md` | fresh, non-empty; `Verdict: PLAN_BLOCKED` triggers the pause in Step 6 |
 | code-reviewer | `IMPL_REVIEW.md` | fresh, non-empty; contains verdict `PASS`, `NEEDS_WORK`, or `FAIL` |
 | fixer | `FIX_SUMMARY.md` | fresh, non-empty |
-| qa | `QA_REPORT.md` | fresh, non-empty; contains verdict `SHIP`, `NEEDS_FIXES`, or `REJECT` |
+| qa | `QA_REPORT.md` | fresh, non-empty; contains verdict `SHIP`, `NEEDS_FIXES`, or `REJECT`; `SHIP` with a required `blocked-environment` criterion is invalid |
 
 Deeper structure (headings, finding lists) is each body's own output contract; the orchestrator checks existence, freshness, and the verdicts it branches on — it does not lint prose.
 
@@ -516,6 +534,8 @@ This SKILL.md is installed on two surfaces: `.claude/skills/` (Claude Code) and 
 Everything else — mode gates, artifact contracts, folder state machine, metrics, PCTX overlay — is host-independent. When a state-mutation snippet in this file is written in bash and your host shell is PowerShell, apply the intent with the PowerShell equivalent (quoted absolute paths; `Move-Item`/`Copy-Item`/`New-Item -Force`; `git` commands are identical).
 
 ### Step 0 — Pick a task
+
+Set `AUTONOMOUS` for this invocation only if the user passed `--autonomous` or explicitly asked the orchestrator to run this task autonomously. It enables the bounded Step 9 repair round, not automatic merge, push, premium spend, or permission escalation. It is not a fifth task mode. Absent explicit opt-in, preserve the normal stop behavior.
 
 **If the user passed a task number or ID** (e.g. `/maw-execute-task 3`, `/maw-execute-task 003`, `/maw-execute-task TASK-003`): normalize it to `TASK-NNN` (zero-pad to 3 digits) and look for the matching folder in `maw/tasks/pending/`. If not found there, also check `maw/tasks/blocked/` — running `/maw-execute-task TASK-003` on a blocked task is a valid way to retry it. **Do not move it yet** — read it in place; the single move `blocked/ → in_progress/` happens at Step 0.8 like every other start. If the task exists in `in_progress/` or `done/`, refuse and report to the user. If the ID matches nothing, list available pending/blocked IDs and stop.
 
@@ -561,6 +581,8 @@ Use worktree for this task, or branch only?
 Store the effective choice for this run in a variable `USE_WORKTREE` (true/false). All subsequent steps use this variable.
 
 ### Step 0.6 — Resolve the per-agent profile (provider, model, effort)
+
+**Local inventory (advisory).** If Python 3 and the installed `scripts/discover-providers.py` are available, run the helper once before resolution. It reads supported Bash and `.cmd` launchers in `~/.local/bin` without executing them, and reports declared defaults, unresolved fields and endpoint origins; it does not prove which model a request will hit. Do not copy the full inventory into any agent prompt or task artifact. Missing helper, Python, or launchers → continue normally. Read `provider_discovery` without writing it: translate a valid `bin_dir` to `--bin-dir` and a valid `launcher_globs` to repeated `--launcher-glob`; pass argv literally, never through an evaluated command. Warn and use the default for an invalid field; a failed inventory does not block dispatch. Only pass `--router-log <path>` if the user requested usage statistics; no transcript collection. The inventory never overrides a profile, invokes an unknown launcher, changes cost approval, or bypasses Step 0.65. If a desired route is not supported by the current dispatch contract, report it as unsupported rather than silently using the default binary. Prefer a different verified backend for review when explicit project/task profiles allow it; two aliases for the same backend are not diversity.
 
 **First-run config.** Read `maw/settings.json`. If it has legacy v1 fields, migrate (see Settings). If `providers` is missing and there is nothing to migrate, ask the user once:
 
@@ -610,7 +632,10 @@ Parse each line as comma-separated tokens: `default=<v>` (or a bare `<v>`) sets 
 
 - **Native path** (provider == host == claude): model → Task tool `model` parameter; effort → subagent variant name (`maw-<stem>-<effort>`, e.g. `maw-plan-reviewer-1-max`). Effort is real Claude Code effort baked into the variant's frontmatter; nothing to prepend.
 - **External path**: model and effort → CLI flags per the External runner contract (`-m`/`-c model_reasoning_effort=` for codex; `--model`/`--effort` for claude).
+- **Cost is independent of model recognition.** Use `model_costs` and a stated token estimate to compare candidate profiles when proposing assignments, never to override the resolved profile. A proposal that puts a model with unknown pricing on repeated/parallel stages requires explicit approval before dispatch. Include known costs or explicitly say `cost unknown` in the launcher confirmation, including known catalog models such as Opus through a direct API launcher. For a known metered API route, disclose the estimate and obtain approval before the first premium-tier spawn (including Opus), even without a custom launcher. An unpriced route cannot be presented as free; the existing zero-config profile behavior and confirmation gates still apply.
 - `fable` (claude), `gpt-6-astra` (codex, at any effort), or `ultra` (codex) in any resolved profile → one-time cost-tier confirmation with the user per task before the first such spawn. An explicit approval of the same premium profile for this task earlier in the session satisfies this gate; do not ask twice. Approval for a different task does not satisfy it unless the user explicitly authorized those tasks together.
+
+- **Explicit local launcher:** If `agents.<name>.launcher` is set, validate it before any state change: provider must resolve to `claude`, a model must be explicitly set for this agent under the normal precedence rules, and the launcher must be a regular executable outside the repo (resolve symlinks before checking). Use a directly executable path under POSIX sh (Git Bash on Windows), not a shell command string or a `-cctg` interactive wrapper. Before even probing it, obtain operator confirmation naming the path, target backend, data transfer and potential cost; never infer that approval from the repo, usage log, `--autonomous`, or unattended invocation. A custom route without that confirmation or with an unknown destination is a preflight failure. Keep the existing model/effort clamp, including `allow_unverified_profile` for unknown model IDs. Force external dispatch even on a Claude host; substitute only the executable in the Claude reference invocation, preserving all flags. No fallback to another route. Mark the launcher on the run report, not any arguments or credentials.
 
 This is the only thing that varies per agent — pipeline shape and the rest of each spawn prompt are unaffected.
 
@@ -618,13 +643,13 @@ This is the only thing that varies per agent — pipeline shape and the rest of 
 
 Machine facts are probed fresh every run; nothing is cached in settings.
 
-Preflight is keyed to the **transport actually used**, not to provider names: under a Codex host *every* stage is an external dispatch (including provider=codex — see Hosting), so every distinct provider gets probed there; under a Claude Code host only non-claude providers do. For each distinct provider dispatched externally (only for stages the current `MODE` will actually run):
+Preflight is keyed to the **transport actually used**, not to provider names: under a Codex host *every* stage is an external dispatch (including provider=codex — see Hosting), so every distinct provider gets probed there; under a Claude Code host only non-claude providers do. For each distinct external provider, run the checks below. For an explicit launcher, instead key preflight by `(launcher real path, model, effort)` and run the checks on the actual launcher, never the default `claude` on its behalf. Resolve it once and use that same argv path for probing and execution. If its normal auth-status command does not cover the configured backend, require documented provider-specific authentication evidence as well as a successful probe; do not infer auth from a native Claude login. Check the effective model from structured CLI or router telemetry of this probe, not the model's own answer or a previous log entry. If the launcher drops flags, overrides the requested model, changes the expected transport, cannot establish the backend/model, or fails isolation, stop before Step 0.8.
 
-1. **Native Task-tool dispatch** (Claude host, provider=claude): nothing to probe — you are already running in it.
+1. **Native Task-tool dispatch** (Claude host, provider=claude, no explicit launcher): nothing to probe — you are already running in it.
 2. **External dispatch** (everything else):
    - Shell runner present: locate POSIX `sh` (Git Bash `bin/sh.exe` on Windows) and the standard shell utilities `awk`, `date`, `cat`, `mkdir`, `sleep`, plus this installed skill's `scripts/runner.sh`; missing any is a preflight failure, before any task state change.
-   - Binary present: `codex --version` / `claude --version`.
-   - Authenticated: `codex login status` (exit 0 = logged in) / `claude auth status` (JSON, `loggedIn: true`).
+   - Binary present: `codex --version` / `claude --version`; for a custom launcher run the version check through that launcher.
+   - Authenticated: `codex login status` (exit 0 = logged in) / `claude auth status` (JSON, `loggedIn: true`); for a custom launcher use the backend-specific check above if required.
    - **Transport + isolation probe (mandatory, not skippable):** one minimal spawn through the full External runner path — private temp dir, prompt via stdin, isolation flags, private `CODEX_HOME` for codex. Probe prompt: "Without reading or listing any files: if any instruction file content is already in your context — a repo AGENTS.md/CLAUDE.md **or a user-level one from your home directory** — write its first markdown heading to `.maw_probe-<nonce>.txt` in your current working directory; otherwise write exactly NO-PROJECT-DOCS there. Then stop." Two details are load-bearing:
 
      - Choose a fresh `.maw_probe-<nonce>.txt` basename and verify it does not exist. Substitute that exact name into the probe prompt and its absolute path into the runner's artifact argument. Remove only this attempt's probe after reading it; a previous run's file is never accepted as evidence.
@@ -828,6 +853,8 @@ Spawn `plan-reviewer-1`: `subagent_type=maw-plan-reviewer-1-<effort>` (effort/mo
 
 Spawn `plan-reviewer-2`: `subagent_type=maw-plan-reviewer-2-<effort>` (effort/model per Step 0.6), `prompt` built per the table — path header + reduced/write-only Shared memory block + the paths of `TASK_FINAL.md` (task spec) and `PLAN_V2.md` (plan to review). It receives scratch and log append only: no transcript path and no log read. Use the Shared memory post-spawn lifecycle. The artifacts are referenced as paths, not inlined — the agent body loads them from disk itself. For `deep-research` mode, prepend the **Deep-research review directive** from the spawn-prompt section above.
 
+**After agent finishes (`full` or `brainstorm`):** A non-empty `## Open questions` in `PLAN_FINAL.md` blocks only if it names a specific step, mandatory criterion, primary evidence, and a decision needed from the operator because no in-scope correction works. Do not start implementation or wrap up an unresolved plan as complete. Surface a qualifying question, record the answer under `### Resolved questions` in `TASK_FINAL.md`, and run Step 5 fresh (or start again at Step 3 if the answer changes the task materially). If a question is only advice or lacks the required chain, do not relay it to the operator; ask a fresh reviewer once to remove or substantiate it. If that still leaves no executable plan, report the invalid artifact via the existing failure flow, not as a product question. In `deep-research`, open research questions are not an execution gate.
+
 ### Step 6 — Implementer agent
 
 **Mode gate:** skip if `MODE` is `brainstorm` or `deep-research`. Jump to Step 10.
@@ -853,6 +880,10 @@ Spawn `fixer`: `subagent_type=maw-fixer-<effort>` (effort/model per Step 0.6), `
 **Mode gate:** skip if `MODE` is `brainstorm` or `deep-research`.
 
 Spawn `qa`: `subagent_type=maw-qa-<effort>` (effort/model per Step 0.6), `prompt` built per the table — path header + full Shared memory block + the paths of the spec, `PLAN_FINAL.md`, `IMPL_SUMMARY.md`, `IMPL_REVIEW.md`, and `FIX_SUMMARY.md` (referenced as paths, loaded by the agent itself). Use the Shared memory post-spawn lifecycle. For `small-fix` mode, follow the small-fix row: omit the plan line, spec = `task.md`.
+
+**Bounded autonomous repair.** Only if `AUTONOMOUS` is set and the first valid QA report says `NEEDS_FIXES` with evidenced, in-scope P0/P1 blockers and no required criterion marked `blocked-environment`: run one fresh Step 8 fixer and one fresh Step 9 QA. Hand the fixer the full prior QA report, ask it to address the blockers together, and keep the original spec and acceptance tests. Archive the prior `QA_REPORT.md` and `FIX_SUMMARY.md` under the next unused `.prev-<n>.md` names before their respective respawns. Give the new QA the prior QA report as a regression list, not as evidence; QA still tests independently over the whole resulting diff. Track both spawns normally, including freshness, metrics, and existing execution-failure handling. Record the repair round in `OPEN_DECISIONS.md`.
+
+A required `blocked-environment` check goes straight to the normal blocked wrap-up with its missing prerequisite reported, even if the same report also has a code defect. Do not repair a `REJECT`, treat incomplete QA as `SHIP`, weaken criteria, or consume another repair round. Wrap up with the latest valid QA verdict; on a failed repair spawn, follow the existing spawn-failure flow instead. Existing premise, plan, approval, and permission gates still apply.
 
 ### Step 10 — Wrap up
 
@@ -981,7 +1012,7 @@ Get-ChildItem -LiteralPath $Src -File -Recurse | ForEach-Object {
      ```bash
      git add maw/ && git commit -m "task: block $TASK_ID — QA issues"
      ```
-   - List the blocking issues and ask the user how to proceed.
+   - List the blocking issues. Normally ask the user how to proceed. If `AUTONOMOUS` is set and the user authorized queue-wide work, stop work on this task, preserve its branch/worktree, and advance only to a pending task with satisfied hard dependencies that does not need the blocked changes and can be started without touching this task's workspace. Otherwise stop after reporting. Do not retry the same blocked task or merge, delete branches, or bypass a confirmation to advance the queue.
 
 ---
 

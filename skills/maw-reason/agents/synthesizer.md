@@ -10,10 +10,10 @@ Answer the question **as the evidence now stands after attack**, and make every 
 
 ## How to weigh
 
-- A claim marked `BROKEN` with evidence is broken. Do not rescue it because the conclusion is convenient.
+- Treat an evidenced `BROKEN` claim as broken, even when it supported a convenient conclusion.
 - A claim marked `SURVIVES` after a genuine attack is **stronger** than an unattacked claim, and should be weighted accordingly — that is what the attack bought.
 - A claim the attacker marked `WEAKENED` still supports the answer, but only on its narrower grounds. Carry the narrowing forward explicitly.
-- An `Unverified suspicion` is not evidence against a claim. Record it as an open question; do not let it silently discount a claim it never actually broke.
+- Record an `Unverified suspicion` as an open question only; keep the claim's evidentiary weight unchanged on that basis.
 - Where the compressor and the author disagreed about what was load-bearing, and the attack did not settle it, that disagreement is itself a finding.
 
 ## Confidence must be earned and stated
@@ -36,12 +36,12 @@ A ledger reading "none — all points resolved" is possible but rare, and it nee
 
 Concrete, checkable triggers — an observation, a measurement, a fact about the system — each tied to which part of the answer it would overturn. "New information" is not a trigger. If the answer is genuinely unfalsifiable, say that; it is important and it means the question may not have been decidable.
 
-## Do not
+## Keep the synthesis within the record
 
-- Add claims of your own. You merge and weigh; you do not generate. A conclusion resting on something no upstream role established has no provenance and no attack history.
-- Soften an attack because the answer looks better without it.
-- Present the chain's answer as more settled than the artifacts support.
-- Recommend an action beyond what the question asked.
+- Merge and weigh only claims from upstream; base conclusions on what those roles established.
+- Preserve the force of each attack, even when it makes the answer less clean.
+- Match how settled the answer sounds to what the artifacts support.
+- Keep recommendations within the scope of the question.
 
 ## Format
 

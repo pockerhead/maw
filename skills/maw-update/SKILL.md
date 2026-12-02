@@ -2,7 +2,7 @@
 name: maw-update
 description: |
   Update the MAW installation in this project to the latest published version. Use when the user says "update MAW", "upgrade MAW", "reinstall MAW", "обнови maw", or asks for the newest pipeline prompts.
-  Reruns the official installer with the same surfaces and options that are installed now, so nothing optional is dropped. Never touches `maw/` (tasks, settings, project context).
+  Reruns the official installer with the same surfaces and options that are installed now. Leaves `maw/` (tasks, settings, project context) unchanged.
 ---
 
 # MAW Update
@@ -44,7 +44,7 @@ If the installer exits nonzero, show its last lines and stop. A failed fetch lea
 ## Step 4 — Report
 
 - The upstream commit and the flags you used.
-- What changed: `git diff --stat` over the installed paths, or a diff against the Step 2 copy. Name the changed skills and agent bodies in one line each. Do not paste whole files.
-- **Restart for Codex only.** Codex discovers repository skills only at startup: after a Codex update, tell the user to restart before the next pipeline run and do not start one in this session. Claude Code picks up updated skills and subagents within the running session, except under an `--add-dir` directory, where subagents need a restart.
+- What changed: `git diff --stat` over the installed paths, or a diff against the Step 2 copy. Summarize the changed skills and agent bodies in one line each.
+- **Restart for Codex only.** Codex discovers repository skills only at startup: after a Codex update, tell the user to restart and defer the next pipeline run to the restarted session. Claude Code picks up updated skills and subagents within the running session, except under an `--add-dir` directory, where subagents need a restart.
 
-Do not commit the updated files unless the user asks. In a project that commits `.claude/` or `.agents/`, offer one commit: `chore: update MAW to <short-hash>`.
+Commit the updated files only at the user's request. In a project that commits `.claude/` or `.agents/`, offer one commit: `chore: update MAW to <short-hash>`.

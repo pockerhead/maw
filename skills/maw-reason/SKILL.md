@@ -2,7 +2,7 @@
 name: maw-reason
 description: |
   Expensive, human-invoked adversarial deliberation over a QUESTION (not a task). Runs a five-role chain — premise check, generator, compressor, attacker, synthesizer — as real isolated spawns, and returns a synthesis with an explicit disagreement ledger and what-would-change-my-mind.
-  Use when the cost of being wrong is high and genuine uncertainty exists: architecture forks, irreversible migrations, "should we X or Y" with real stakes. Do NOT use for lookups, trivia, or questions a single careful answer settles — it costs roughly 200-350k tokens and several minutes.
+  Use only when the cost of being wrong is high and genuine uncertainty exists: architecture forks, irreversible migrations, "should we X or Y" with real stakes. Use a lookup or a single careful answer when either can settle the question — this chain costs roughly 200-350k tokens and several minutes.
   Supports flags: --fast (lower compressor/attacker/synthesizer effort for speed, at the cost of a thinner attack surface), --keep (persist the trace for audit), --passes N (extra attack passes, default 1), --high-assurance (dual independent generators on distinct profiles, +1 spawn), --seed N (reproduce a previous run's role assignment), --force-premise (run the full chain even if the premise check flags the question).
   Model-invocation is guarded: if the model reaches for this rather than the user typing it, the auto-invoke guard applies — the human sees the question, profile, and cost estimate and confirms before anything spawns.
 ---
@@ -13,13 +13,13 @@ This skill answers a **question**. It does not create tasks, branches, worktrees
 
 ## The one invariant that makes this worth its cost
 
-**The calling session must not author the chain's prompts.**
+**The coordinator alone authors every downstream role prompt.**
 
 The caller has an opinion. It formed one the moment it read the question. If the same agent writes the question, picks which facts are "relevant", and composes the generator prompt, then every downstream role inherits the caller's frame and the chain degenerates into an expensive way to agree with yourself. The review that gated this design named it the blocking defect: the sealer already knows the sealed value and controls the only channel.
 
 So the work is split across a trust boundary:
 
-- **The calling session (you, right now)** does exactly four things: capture the human's input verbatim into files, resolve profiles, spawn the coordinator, relay the result. It writes no role prompt and reads no role artifact until the synthesis exists.
+- **The calling session (you, right now)** does exactly four things: capture the human's input verbatim into files, resolve profiles, spawn the coordinator with the fixed launch prompt, and relay the result once the synthesis exists (or relay the halt or failure as specified below).
 - **The coordinator** — a fresh agent with no view of the calling conversation — builds every downstream prompt from the installed role bodies plus the verbatim input files, runs the roles as **real isolated spawns**, validates their artifacts, and produces the synthesis.
 
 Call this what it is: an **auditable exclusion protocol**, not a mechanical seal — and be precise about how much it actually excludes, because the honest boundary is narrower than the framing suggests.
@@ -40,7 +40,7 @@ So the invariant is "the opinionated caller does not write the chain's prompts",
 
 - **Host:** Claude Code only — this skill is not installed on the `.agents/` surface, so the orchestrating session is always Claude Code. **Roles are not** restricted that way: any role can resolve to `codex` and run through `codex exec`, which is how a conforming independence profile is reached at all. Host and role providers are different questions; only the first is pinned in v1.
 - **Depth:** exactly 1, enforced two ways. Role spawns run with `--setting-sources ""`, so they load no project settings and therefore no skills — a role **cannot** invoke this skill even if it decides to. The coordinator can (it keeps the `Skill` tool), so it is stopped by the file marker in Step 1 instead. Note that a subagent never has the Task tool at all — Claude Code strips `Agent` from every subagent — which is why the chain runs through the external runner rather than nested subagents.
-- **No code changes.** No role may edit a file in the repo. Roles read the repo and write exactly one artifact each into the run directory.
+- **Role access:** Read the repo for evidence and write exactly one file per role: its artifact in the run directory.
 
 ## The chain
 
@@ -183,7 +183,7 @@ Record the SHA-256 of each input file in `INPUTS.sha256`, and write a **run mani
 
 `expected_spawns` is 5 for the default, 6 with `--high-assurance`, plus 2 per extra pass. The manifest is what lets the gate hook check the topology you actually asked for instead of assuming the default — without it, a five-spawn run passes as a claimed high-assurance one.
 
-**Then stop touching the run.** From here until the synthesis exists, you do not write prompts, do not read role artifacts, and do not "help" a role along.
+**Hand control to the coordinator.** Proceed with preflight and the fixed launch below; leave downstream prompts, role execution, and intermediate artifacts to the coordinator. Read the resulting artifact only as specified in Steps 3.5–5.
 
 # Step 2 — Preflight
 
@@ -207,7 +207,7 @@ Installed role bodies: {SKILL_DIR}/agents/<stem>.md
 Read your instructions from your own body. Do not ask the calling session for anything.
 ```
 
-**Do not include the question in this prompt.** The coordinator reads `QUESTION.md` itself. If you paste the question here you have re-opened the channel this whole design closes.
+**Use the fixed launch prompt as shown.** The coordinator gets the question by reading `QUESTION.md` itself; the launch prompt carries only the fields above.
 
 The independence label in `RUN.json` is a **claim, not a fact**: the coordinator re-derives it from the profile table and overwrites it if it does not hold. You cannot label a same-provider run `conforming` and have it print that way.
 
@@ -219,7 +219,7 @@ If the coordinator returns with `HALTED.md` instead of a synthesis, the premise 
 2. **Restart** with a reworded question — a new run with a new `RUN.json` and a new seed. The reframing is a **proposal**: the human writes the new question, not you and not the premise role.
 3. **Drop it.**
 
-Do not pick for them, and do not quietly adopt the reframing — silently answering a better question than the one asked is the failure this whole gate exists to prevent. Delete `maw/.reason-active` before handing back; keep the run dir so the halt is auditable, and say where it is.
+Leave the choice and any rewording to the human. Delete `maw/.reason-active` before handing back; keep the run dir so the halt is auditable, and say where it is.
 
 # Step 4 — Relay
 
@@ -230,7 +230,7 @@ When the coordinator returns, read **only** `SYNTHESIS.md` and relay it. Present
 - what-would-change-my-mind,
 - the independence profile and the efforts that ran.
 
-If you disagree with the synthesis, say so **as a separate, labelled opinion after it**. Do not edit the synthesis to match your view.
+If you disagree, relay the synthesis unchanged and put your own view **after it, as a separate, labelled opinion**.
 
 Delete `maw/.reason-active` — on this path and on every failure path. If `--keep` was passed, copy the run dir to `maw/reasoning/{RUN_ID}/` and tell the user the path. Otherwise delete the run dir and leave the pointer file naming a path that no longer exists — that is the expected end state, not an error. Benchmark export is a **separate, explicitly consented action**, never a side effect of `--keep`.
 

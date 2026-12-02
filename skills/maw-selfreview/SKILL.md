@@ -10,7 +10,7 @@ description: |
 
 In an ordinary session you are both the author and the only reviewer of what you wrote. That is not a review, it is a re-reading, and it fails in a specific direction: you skip exactly the places you feel sure about, and you feel sure precisely where you cannot see the defect.
 
-This skill spends one spawn to break that. A reviewer on a **different vendor** receives the diff and the task it was meant to accomplish, reads the repository itself, and reports. It cannot edit anything.
+This skill spends one spawn to break that. A read-only reviewer on a **different vendor** receives the diff and the task it was meant to accomplish, checks it against the repository, and returns a report.
 
 Different vendor is not decoration. Measured on this project: a codex reviewer caught that a DSN test dropped production tables; a claude fixer working on that same finding caught a second leak path codex had missed; elsewhere codex found five tools leaking a key while claude caught that codex's own Helm recommendation would break minikube and its `2001::/16` rule would kill half of IPv6 egress including Google. Same-vendor review shares blind spots with the author by construction.
 
@@ -26,8 +26,7 @@ Different vendor is not decoration. Measured on this project: a codex reviewer c
 
 - the staged diff, and **only** that plus one hop of directly touched dependencies — the scope constraint is what stops the review radius from growing into the rest of the codebase
 - the task or intent the change was supposed to serve
-- read access to the repository, so claims can be checked against the real thing
-- no write access anywhere
+- read-only access to the repository, so claims can be checked against the real thing
 
 ## What the reviewer must produce
 
@@ -42,7 +41,7 @@ Every finding carries a severity, and severity decides what happens next:
 
 **Convergence is defined by the absence of BLOCKER and MAJOR, not by an empty report.** A review that must reach zero findings never terminates: an adversarial reviewer always finds something, and on the fifth pass it will be inventing. Minor items and polish may remain outstanding forever, and that is the correct end state, not a failure.
 
-Every `BLOCKER` and `MAJOR` needs **material evidence** — a `file:line`, the output of a command actually run, a concrete counter-case. "This looks risky", "this may not handle edge cases", "consider whether" are not findings. If the reviewer cannot say what breaks and under what input, it is at most `MINOR`.
+Every `BLOCKER` and `MAJOR` needs **material evidence** — a `file:line`, the output of a command actually run, a concrete counter-case. Reserve those severities for findings that name what breaks and under what input. Report a concern that falls short as `MINOR` at most if it still qualifies as a finding; put speculation under unverified suspicions.
 
 The honest empty verdict is `NO_BLOCKING_FINDINGS`, and it is the expected outcome for most diffs. Say it plainly. Manufacturing a blocker to justify the spawn is the failure this contract exists to prevent — and it is measurable: on this project's own benchmark, an adversarial checker degraded 13% of already-correct answers by objecting to them.
 

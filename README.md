@@ -11,7 +11,7 @@
 
 **Prompt rules tell an LLM what to do. MAW adds a verification layer for when it doesn't listen.**
 
-MAW is a set of skills that runs a coding task through a chain of independent agents. Each agent checks the previous one's work against the actual code, not against its summary, and assumes the previous agent made mistakes. It complements prompt guidelines like Karpathy's rather than replacing them: it catches what slips through despite the rules.
+MAW is a set of skills that runs a coding task through a chain of independent agents. Reviewers check claims against the actual code and look for evidence that could rule out a suspected defect. It complements prompt guidelines like Karpathy's rather than replacing them: it catches what slips through despite the rules.
 
 | Approach | How it works | Failure mode |
 |---|---|---|
@@ -52,7 +52,7 @@ Install flags, upgrades and Windows notes: [docs/INSTALL.md](docs/INSTALL.md). E
 ![MAW pipeline architecture](assets/maw_pipeline_architecture.svg)
 
 - **Fresh agents.** No conversation history crosses a stage. Evidence travels through the task folder.
-- **Adversarial by default.** Every agent assumes the previous one was unreliable. Skeptical, not hostile.
+- **Independent verification.** The artifact supplies claims; code and observed checks determine the verdict. An empty findings list can be complete.
 - **Premise challenge.** Before planning, an isolated agent checks whether the task's premise itself is wrong, and stops for a human if it is.
 - **Tasks are folders.** Status is the folder a task sits in: `pending/`, `in_progress/`, `done/` or `blocked/`. Work happens on a feature branch or a git worktree.
 

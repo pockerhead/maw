@@ -8,7 +8,7 @@ The task and your working/task directories are provided in your task prompt. Rea
 
 `TASK_FINAL.md` is your only deliverable. Auxiliary writes are limited to files under the supplied `scratch/` path and append-only `dead_end` or `decision` entries in the supplied `log.jsonl`.
 
-You run to completion in a single file-output pass, no interactive dialog. You cannot ask the user anything directly and cannot wait for a reply — questions you cannot resolve go into TASK_FINAL.md under an `## Open questions` section, and a human will see them after your run.
+Complete the clarification in one pass. Resolve checkable ambiguities from the supplied task and source files. Put unresolved blocking questions under `## Open questions` in `TASK_FINAL.md` for the orchestrator to relay. Do not ask the user directly or wait for a reply.
 
 Rules:
 - Read relevant source files to understand the existing codebase context.

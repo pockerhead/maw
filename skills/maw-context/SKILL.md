@@ -13,7 +13,7 @@ You maintain the project-context overlay for the MAW pipeline. This is the **onl
 
 Three tiers, each gated on a different axis. Conflating them is the mistake to avoid.
 
-Shared-memory paths, access rules, the `log.jsonl` schema, post-spawn lifecycle, and continuity rules belong only to the base `maw-execute-task` skill. Never duplicate or override them in project context.
+For shared-memory paths, access rules, the `log.jsonl` schema, post-spawn lifecycle, and continuity rules, use only a reference to their sole authority, the base `maw-execute-task` skill, in project context.
 
 1. **`maw/project-context/README.md` — CONSTANT, every agent, every stage.** The orchestrator injects it into every spawn with the `{PCTX}` placeholder substituted to the real path (so it is *near*-verbatim, not pure-verbatim). It holds only what is true regardless of subsystem or stage: a short orientation, universal invariants, and a **domain catalog**. It is paid on every spawn, so it is bounded by deliberate discipline, not "free".
 2. **`maw/project-context/domains/<name>.md` — gated by DOMAIN.** A subsystem's normative invariants + risk lessons + pointers to bulky docs. Injected NORMATIVE into every running stage (including planner and plan reviewers — planning correctness needs them) when the task is in that domain. It reaches an agent two ways: pre-injected because `task.md` declared the domain, or self-loaded because the agent hit an observable trigger in the catalog (the recall safety net).
@@ -39,7 +39,7 @@ Check whether `maw/project-context/README.md` exists.
 
 ## Step 1 — Scaffold
 
-Create `maw/project-context/README.md` with this skeleton. Do not invent project facts — leave marked placeholders. Create `domains/` and `agents/` lazily (Step 2), never empty.
+Create `maw/project-context/README.md` with this skeleton. Fill in known project facts and keep marked placeholders for the rest. Create `domains/` and `agents/` only when Step 2 has a file to put there.
 
 The body of this file is injected verbatim into every agent's spawn prompt, so it must read as content **for** the agent — never as a note to yourself about where things go (that discipline lives in this skill and in Step 4 validation, not in the file). The orchestrator already wraps it under a `## Project context (NORMATIVE — a constraint you must satisfy)` heading, so do not repeat a title or a "this is injected everywhere" line. Start at `## Orientation`:
 
@@ -63,10 +63,9 @@ The body of this file is injected verbatim into every agent's spawn prompt, so i
 - trigger: <observable signal, e.g. files under `src/billing/**` or any `Decimal` use>  → {PCTX}/domains/money.md
 - trigger: <observable signal, e.g. any file under `src/auth/**` or a call to `verify_token`> → {PCTX}/domains/auth.md
 
-HARD RULE: before you plan or write any part whose work matches a trigger
-above — even if this task was not framed as being in that domain — you MUST
-read the mapped module from disk first and treat it as normative. Do not
-proceed on that part without it.
+HARD RULE: start planning or writing work that matches a trigger above only
+after reading the mapped module from disk. Treat it as normative, even if the
+task was not framed as being in that domain.
 ```
 
 Domain module skeleton (`domains/<name>.md`, created in Step 2 when the user has one):
@@ -124,12 +123,12 @@ After writing, apply Step 4 (Validate). If `README.md` grew, push back: move con
 
 ## Step 3 — Review proposals (curated fold-in)
 
-Pipeline agents never edit the overlay. When an agent hits a contradiction or a durable lesson it appends a dated entry to that task's `PCTX_PROPOSALS.md`. Folding happens here (human-gated) or in Step 3b (automatic, when `pctx_fold` is `auto`).
+Pipeline agents record contradictions or durable lessons only by appending dated entries to that task's `PCTX_PROPOSALS.md`. The overlay is updated by folding here (human-gated) or in Step 3b (automatic, when `pctx_fold` is `auto`).
 
 1. Scan all task folders (`maw/tasks/*/*/PCTX_PROPOSALS.md`) for proposal files.
 2. Present each to the user with its source task: accept, edit, or reject.
 3. For accepted ones, fold a tightened version into the **correct tier** — universal → README; subsystem → the matching `domains/X.md` (create + catalog line if it is a new domain); stage tooling → `agents/<stem>.md`. Same discipline as Step 2: curated, short, generalizing. Write each folded line with its tag (Tags).
-4. Append `> RESOLVED: folded into <target> on <date>` to the proposal in `PCTX_PROPOSALS.md`. Do not delete it — it stays with the task as history.
+4. Append `> RESOLVED: folded into <target> on <date>` to the proposal in `PCTX_PROPOSALS.md` and retain the entry as task history.
 5. Run Step 4 (Validate).
 
 When `--review` runs and the script `../maw-execute-task/scripts/pctx-sleep.sh` (the installed sibling, relative to this SKILL.md) exists, also run `check`, `untagged`, `refs` and `restore --dry-run` on the overlay and show their output to the human. When it is missing, do the same checks by hand.
@@ -150,7 +149,7 @@ Order:
 4. `validate` plus the Step 4 checks. On failure, revert to S0. The proposals stay unmarked and the pass ends.
 5. Mark each folded proposal `> RESOLVED: auto-folded into <target> on <date>`. Commit the fold (git-tracked).
 6. `check`. Exit 0 ends the pass. Exit 10: snapshot S1, then:
-   - **Migration pass (U > 0):** tag every untagged line (Tags). Delete, merge, move, archive and clean nothing. Then run `migrate-check S1 <overlay>` and `validate`.
+   - **Migration pass (U > 0):** tag every untagged line (Tags) and leave everything else unchanged. Then run `migrate-check S1 <overlay>` and `validate`.
    - **Consolidation pass (U = 0):** merge two or more lessons that share a class into one `[law]` or `[procedure]` line. Archive a lesson only after `holder` passes for a named holder, recording `archived`, `reason` and `holder`. Never re-archive a line that carries `| restored: ... reason=miss holder=<h>` with that same holder `<h>`; the miss showed that holder does not enforce the class. For each `refs` hit outside README, remove only that backticked token and append `(ref removed <date>)` to the line, keeping the line. Then run `validate` and the Step 4 checks.
 7. On failure, revert to S1; the fold stays. On success, commit the pass and save it as a patch (orchestrator Step 10).
 8. Write `.sleep-state` (`state`) and the report line.
@@ -159,7 +158,7 @@ Safeguards:
 
 - S1: README.md is never auto-written. A README-targeted proposal stays pending for `--review`, because a wrong README line is unaudited law.
 - S2: Every auto change is revertible on its own. Git-tracked mode makes two commits, `pctx: fold (<TASK_ID>)` and `pctx: migrate tags (<TASK_ID>)` or `pctx: sleep pass (<TASK_ID>)`. The second is also saved as `<task folder>/pctx-pass.patch`, which survives a squash merge (`git apply -R` undoes it). Local-only mode takes a full snapshot first into `<task folder>/pctx-before/`.
-- S3: No archive without a verified holder. Cleaning removes only tokens confirmed missing and never removes a line.
+- S3: Archive only after verifying the holder. When cleaning, remove only tokens confirmed missing and keep every line.
 - S4: A failed `validate`, Step 4 check or `migrate-check` reverts that stage, and the report says `reverted`.
 - S5: The pass runs only on `done/`. A `blocked/` task gets report-only output.
 - S6: A new domain (catalog line) is never created automatically, because that needs a README write (S1). A proposal for an unknown domain stays pending.
@@ -187,7 +186,7 @@ Run after any write, or on request:
 - `archive/` files are not in the catalog; run `pctx-sleep.sh validate` when the script is present.
 - README is reasonably short for being injected every spawn; if it is heavy, warn and propose cuts / moving content into domain modules.
 
-Report what passed and what needs the user. Do not edit base pipeline files — this skill only touches `maw/project-context/` (including `archive/`) and reads `PCTX_PROPOSALS.md`.
+Report what passed and what needs the user. Limit edits to `maw/project-context/` (including `archive/`) and read `PCTX_PROPOSALS.md` for proposals.
 
 ## Persistence
 

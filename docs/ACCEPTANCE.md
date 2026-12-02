@@ -2,6 +2,21 @@
 
 Honest status ledger. GREEN = executed on this machine (Windows 11, codex-cli 0.145.0, claude 2.1.217). RED = not yet executed — release-gating unless marked deferrable. Each row: check, how, status.
 
+## Opt-in blocker triage and queue
+
+Run in a disposable repository with fixture stages; these are behavior canaries, not covered by the shell transport tests.
+
+| Fixture | Expected transition | Status |
+|---|---|---|
+| Same valid `PLAN_BLOCKED` with and without `--autonomous`: test reports a stale internal API assumption that primary code settles | Default: pause as before. Autonomous: archive the plan, log attempt 1, rerun implementer, no human prompt; only the rerun may advance | Not run |
+| Structured blocker missing observed evidence, then a valid one on retry | malformed-artifact retry, zero triage budget spent on invalid artifact; validate again before triage | Not run |
+| Two distinct answerable blockers, then a third | two recorded recovery attempts; stop on the third, no further spawn or queued task | Not run |
+| Step 2 clarifier asks which of two product behaviors is intended under `--autonomous`, with no authoritative choice in the task | stop for the operator; existing code can describe current behavior but cannot choose the requested behavior. No spec amendment, planner spawn, or triage recovery attempt before the answer | Not run |
+| `PREMISE SUSPECT`, policy refusal, or unresolved product decision | no autonomous retry to get around the gate; stop the queue and preserve the task | Not run |
+| Required environment missing or correctable QA code issue | environmental blocker gets no fixer; code issue gets at most one extra fixer→QA round; no triage reopening the repair budget | Not run |
+| `--queue`: A ships on a separate branch, B needs A's code, C independent | C may start after A bookkeeping; B waits for A on base; no merge or destructive cleanup; one ready list at the end | Not run |
+| Queue base switch would carry uncommitted changes or destination branch/worktree already exists | stop before starting the next task, no force/stash/delete | Not run |
+
 ## Isolation (ship gate)
 
 | Row | How | Status |

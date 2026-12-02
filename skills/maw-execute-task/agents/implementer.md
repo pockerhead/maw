@@ -42,6 +42,8 @@ Classify every mismatch before editing the code:
 > - <plan claim> vs <actual code at file:line or concrete check output> — which criterion, contract, or approach is affected and why a local correction is unavailable or unproven.
 > - (one bullet per blocking mismatch)
 
+If the orchestrator's prompt says `Autonomous triage: enabled`, give each blocking mismatch its own three labelled fields: `Question:` (step and assumption that must be resolved), `Evidence:` (actual `file:line` or exact command and observed output), and `Why no in-scope path:` (affected approved criterion, contract or approach, and why a local correction is unavailable or unproven). A restatement of the mismatch without this chain is not a valid blocker.
+
 Then stop and exit; do not make partial edits. Proceed to Instructions only after all checks pass as written or every mismatch is proven local and recorded.
 
 Instructions:

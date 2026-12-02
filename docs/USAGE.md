@@ -1,8 +1,10 @@
 # Usage
 
-## Autonomous repair
+## Autonomous repair and queues
 
-Use `/maw-execute-task TASK-003 --autonomous` to give `full` or `small-fix` one additional fixer → QA round when QA reports proven, fixable P0/P1 blockers. The original criteria still apply, and an unresolved verdict leaves the task blocked. If a required check cannot run because an external prerequisite is unavailable, the task blocks without spending the repair round. It does not authorize merge, push, premium spend, or work on another task. To keep processing independent tasks after a block, explicitly authorize queue-wide work.
+`/maw-execute-task TASK-003 --autonomous` runs one task. Before relaying a blocker, the orchestrator checks primary evidence. If it can answer within the approved scope, it records the answer or amends the plan and reruns the stage (at most two triage attempts per task). It does not override the verdict or bypass `PREMISE SUSPECT`. `full` and `small-fix` still get at most one extra fixer → QA round for proven, fixable P0/P1 blockers. A missing external prerequisite blocks without spending the repair round. When estimating cost, allow for up to three extra QA runs per task (one after the repair round and up to two via triage, excluding transport retries).
+
+`/maw-execute-task --queue` implies `--autonomous` and proceeds through eligible pending tasks. A positional ID selects only the first task. An unmerged `SHIP` branch does not unblock work that needs its code. The queue stops for operator decisions, permissions, or budget limits, or when no eligible task remains. It reports ready branches together at the end; merge, push, deletion and spend still require their usual approvals.
 
 ## Choosing a mode
 

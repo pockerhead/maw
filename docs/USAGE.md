@@ -6,6 +6,8 @@
 
 `/maw-execute-task --queue` implies `--autonomous` and proceeds through eligible pending tasks. A positional ID selects only the first task. An unmerged `SHIP` branch does not unblock work that needs its code. The queue stops for operator decisions, permissions, or budget limits, or when no eligible task remains. It reports ready branches together at the end; merge, push, deletion and spend still require their usual approvals.
 
+At the implementation and fixer stages, MAW checks the fresh report for `Completion: COMPLETE` before committing that assignment or starting the next stage. Implementer slices are checked individually. A fixer can complete without changing code after verifying there is nothing to fix. `Completion: INCOMPLETE` preserves the unfinished work for the applicable gate or bounded retry. `PLAN_BLOCKED` still follows the separate plan-blocker flow. Completion records are not release verdicts: reviewers and QA still check the work independently.
+
 ## Choosing a mode
 
 The mode table with costs is in the [README](../README.md#modes).

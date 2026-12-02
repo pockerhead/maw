@@ -17,6 +17,21 @@ Run in a disposable repository with fixture stages; these are behavior canaries,
 | `--queue`: A ships on a separate branch, B needs A's code, C independent | C may start after A bookkeeping; B waits for A on base; no merge or destructive cleanup; one ready list at the end | Not run |
 | Queue base switch would carry uncommitted changes or destination branch/worktree already exists | stop before starting the next task, no force/stash/delete | Not run |
 
+## Stage completion and prompt behavior
+
+`sh tests/runner.sh` checks completion metadata and both installation surfaces locally. It covers plain and CRLF reports, checkpoints, a no-change fixer, scope isolation between slices, blocker handling, and ambiguous or fenced markers. It does not exercise the orchestrator's decisions or evaluate report truth.
+
+| Behavior canary (disposable repo, synthetic inputs) | Expected result | Status |
+|---|---|---|
+| Plan creates `src/cache.rs` and `Cache`, then imports it; separate variant names a missing existing dependency | created output: check integration before edits, verify its shape after creation, then consume it; missing existing dependency: supported drift or `PLAN_BLOCKED` as evidence dictates | Not run |
+| Code review has empty `PASS`, only correct suggestions, or one harmful suggestion | fixer acts on verified remedies, can record `none found`, runs any checks required by its assignment, and completes a clean no-op without editing product code | Not run |
+| Native finish or external exit 0 with a fresh checkpoint or `INCOMPLETE`; earlier slice says `COMPLETE` | no code commit for the incomplete assignment and no downstream spawn; at most one existing execution retry if work is authorized, otherwise stop at the actual gate | Not run |
+| Completed review returns `NEEDS_WORK`; QA returns `REJECT` or has a required environment block | completion does not translate into a passing verdict; existing fix/QA/release gates apply | Not run |
+| Mutation survives tests, unmodified product behavior matches the criterion | report test sensitivity separately; a release block requires an existing unmet gate | Not run |
+| Allowed local drift, changed storage design, or denied write | continue only on evidenced equivalent drift; replan material design; permission pause remains binding | Not run |
+
+**A/B baseline:** begin with identical synthetic cases or explicitly approved fixed snapshots, profile, effort, transport, tool access, ambient context and shared-memory policy. Separate framing from other prompt changes in the experiment; compare variants differing only in the framing block, on the same contract. Repeat with known important defects and clean controls, then test the permitted exception and out-of-scope cases. Count false blockers (including `PLAN_BLOCKED`), confirmed P0/P1 recall, inconclusive outcomes, premature turn exits, and unauthorized transitions separately; record token/time costs and necessary operator interventions. For a cost comparison, count completed tasks that satisfy the same gates. An archived run on a different contract is not a controlled comparison.
+
 ## Isolation (ship gate)
 
 | Row | How | Status |
@@ -30,6 +45,17 @@ Run in a disposable repository with fixture stages; these are behavior canaries,
 | claude project-doc suppression | canary CLAUDE.md, `--setting-sources user` | GREEN (project suppressed) |
 | claude FULL isolation (user+project) via empty value | `--setting-sources ""` (sh) / `"--setting-sources="` (PS) canary | RED — equals-form parse-accepted (exit 0), canary not yet run |
 | nested-directory canaries, both CLIs | canary file in a subdir of WORK_ROOT | RED |
+
+### Custom launcher protocol canary (separate from prompt A/B)
+
+Status: **Not run**. Use an empty disposable workspace, generated fixture data, a confirmed backend and explicit route/cost approval. The existing isolation marker is a prerequisite, not a substitute. Retain only redacted event types, timestamps, requested/effective profile, endpoint family and statuses; leave prompts, tool payloads and credentials out of the report.
+
+1. Establish effective upstream model ID, endpoint family, effort and output budget from route telemetry, not from the launcher alias or model-written text. Verify the supported API against provider documentation ([GPT-6.2 Astra model](https://developers.openai.com/api/docs/models/gpt-6.2-astra), [reasoning state](https://developers.openai.com/api/docs/guides/reasoning)).
+2. In one synthetic session, require a read-only tool result that determines the arguments to a second tool call. Verify two correlated calls/results and a true terminal result. Where applicable, check preservation of Responses output items and tool-call IDs across the bridge. Inspect assistant phase only on routes that support it; guidance for other models is not proof of causality here.
+3. Test an output limit, stream truncation and a long interval before the next event, separately. Each limit or failure must remain distinguishable from a normal terminal result and from a tool-call continuation. Compare redacted upstream and harness event order and timing, including terminal events. Use a local fake upstream for fault injection if the bridge supports it.
+4. Compare a native-provider baseline using the same synthetic assignment and report the context differences (native ambient instructions/memory, external isolation, shared-memory toggle). Separate protocol defects from prompt effects; a passing model reply alone verifies neither.
+
+MAW records attempts and applies bounded retries when its orchestrator regains control. A host/API exit that kills the orchestrator itself requires supervision outside that turn; a Stop hook or this metadata validator does not recover it. The optional `maw-reason` hook governs that skill only.
 
 ## Transport & runner
 

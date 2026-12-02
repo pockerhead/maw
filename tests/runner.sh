@@ -26,6 +26,38 @@ attempt() {
     printf '\320\237\321\200\320\270\320\262\320\265\321\202 \302\260\r\n' > "$spawn/prompt.md"
 }
 
+# Stage completion is independent of the transport outcome.
+validator="$repo/skills/maw-execute-task/scripts/stage-completion.sh"
+report="$work/stage summary.md"
+printf 'Checkpoint: tests pending\n' > "$report"
+expect_exit 65 sh "$validator" implementer "$report"
+printf 'Tests pending.\nCompletion: INCOMPLETE\n' > "$report"
+expect_exit 0 sh "$validator" implementer "$report" > "$test_root/status"
+[ "$(cat "$test_root/status")" = INCOMPLETE ]
+printf 'Tests passed.\r\nCompletion: COMPLETE\r\n' > "$report"
+expect_exit 0 sh "$validator" implementer "$report" > "$test_root/status"
+[ "$(cat "$test_root/status")" = COMPLETE ]
+printf 'Completion: COMPLETE\nTests pending.\n' > "$report"
+expect_exit 65 sh "$validator" implementer "$report"
+printf 'No suggested fixes; no changes needed.\nCompletion: COMPLETE\n' > "$report"
+expect_exit 0 sh "$validator" fixer "$report" > "$test_root/status"
+[ "$(cat "$test_root/status")" = COMPLETE ]
+printf '## Slice 1\nCompletion: COMPLETE\n## Slice 2\nCheckpoint only.\n' > "$report"
+expect_exit 65 sh "$validator" implementer "$report" 2
+expect_exit 65 sh "$validator" implementer "$report"
+printf '\n### Plan deviations\n**Verdict: PLAN_BLOCKED**\n' >> "$report"
+expect_exit 0 sh "$validator" implementer "$report" 2 > "$test_root/status"
+[ "$(cat "$test_root/status")" = PLAN_BLOCKED ]
+printf 'Completion: COMPLETE\n' >> "$report"
+expect_exit 65 sh "$validator" implementer "$report" 2
+printf '## Slice 1\nCompletion: COMPLETE\n## Slice 1\n' > "$report"
+expect_exit 65 sh "$validator" implementer "$report" 1
+printf '````md\n```\nCompletion: COMPLETE\n````\n' > "$report"
+expect_exit 65 sh "$validator" fixer "$report"
+printf 'Verdict: PLAN_BLOCKED\n' > "$report"
+expect_exit 65 sh "$validator" fixer "$report"
+expect_exit 64 sh "$validator" implementer "$report" 02
+
 attempt success
 expect_exit 0 sh "$runner" "$work" "$spawn" result.json "$work/artifact.md" -- sh -c '
     [ "$PWD" = "$1" ] && [ -f "$2/runner/started" ] || exit 9
@@ -292,13 +324,21 @@ expect_exit 1 sh "$pctx" migrate-check "$pt/mb" "$pt/ma" > "$out"; grep -q '^cha
 mkdir "$test_root/install space"
 (
     cd "$test_root/install space"
-    sh "$repo/install.sh" --all > "$test_root/install.log"
-    sh "$repo/install.sh" --all >> "$test_root/install.log"
+    sh "$repo/install.sh" --all --with-reason --with-selfreview > "$test_root/install.log"
+    sh "$repo/install.sh" --all --with-reason --with-selfreview >> "$test_root/install.log"
+    for skill in maw-reason maw-selfreview; do
+        cmp "$repo/skills/$skill/SKILL.md" ".claude/skills/$skill/SKILL.md"
+        for body in "$repo/skills/$skill/agents/"*.md; do
+            cmp "$body" ".claude/skills/$skill/agents/$(basename "$body")"
+        done
+        [ ! -e ".agents/skills/$skill" ]
+    done
     grep -qx 'tools: Read, Grep, Glob' .claude/agents/maw-explorer.md
     grep -qx 'model: haiku' .claude/agents/maw-explorer.md
     grep -qx 'effort: low' .claude/agents/maw-explorer.md
     for surface in .claude .agents; do
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
+        cmp "$validator" "$surface/skills/maw-execute-task/scripts/stage-completion.sh"
         cmp "$pctx" "$surface/skills/maw-execute-task/scripts/pctx-sleep.sh"
         cmp "$repo/skills/maw-execute-task/scripts/discover-providers.py" "$surface/skills/maw-execute-task/scripts/discover-providers.py"
         for body in "$repo"/skills/maw-execute-task/agents/*.md; do
@@ -306,4 +346,4 @@ mkdir "$test_root/install space"
         done
     done
 )
-printf 'PASS: %s runner and pctx-sleep cases; both installation surfaces and reinstall\n' "$count"
+printf 'PASS: %s runner, completion and pctx-sleep cases; both installation surfaces and reinstall\n' "$count"

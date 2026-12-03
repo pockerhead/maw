@@ -336,6 +336,9 @@ mkdir "$test_root/install space"
     grep -qx 'tools: Read, Grep, Glob' .claude/agents/maw-explorer.md
     grep -qx 'model: haiku' .claude/agents/maw-explorer.md
     grep -qx 'effort: low' .claude/agents/maw-explorer.md
+    for tier in quick medium 'very thorough'; do
+        grep -Fq "| \`$tier\` |" .claude/agents/maw-explorer.md
+    done
     for surface in .claude .agents; do
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
         cmp "$validator" "$surface/skills/maw-execute-task/scripts/stage-completion.sh"

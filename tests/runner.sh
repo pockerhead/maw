@@ -346,4 +346,43 @@ mkdir "$test_root/install space"
         done
     done
 )
-printf 'PASS: %s runner, completion and pctx-sleep cases; both installation surfaces and reinstall\n' "$count"
+# Exercise remote downloads with a fake curl that can leave partial files.
+mkdir "$test_root/mock-bin" "$test_root/remote-install"
+cat > "$test_root/mock-bin/curl" <<'EOF'
+#!/bin/sh
+while [ "$#" -gt 3 ]; do shift; done
+src=${1#*/main/}
+case "$src" in
+    */stage-completion.sh)
+        already=0
+        [ ! -s "$MOCK_CALLS" ] || already=1
+        printf '%s\n' "$src" >> "$MOCK_CALLS"
+        if [ "$already" -eq 0 ] || [ "${MOCK_FAIL:-0}" -ne 0 ]; then
+            printf partial > "$3"
+            if [ "${MOCK_FAIL:-0}" -ne 0 ]; then exit "$MOCK_FAIL"; fi
+            exit 35
+        fi
+        [ ! -e "$3" ] || exit 99 ;;
+esac
+cp "$MOCK_REPO/$src" "$3"
+EOF
+chmod +x "$test_root/mock-bin/curl"
+(
+    cd "$test_root/remote-install"
+    export PATH="$test_root/mock-bin:$PATH" FORCE_REMOTE=1 MOCK_REPO="$repo" MOCK_CALLS="$test_root/curl-calls"
+    installed=.agents/skills/maw-execute-task/scripts/stage-completion.sh
+    expect_exit 0 env MOCK_FAIL=0 sh "$repo/install.sh" --codex
+    [ "$(wc -l < "$MOCK_CALLS")" -eq 2 ]
+    cmp "$validator" "$installed"
+    for failure in 35 60; do
+        printf 'previous install\n' > "$installed"
+        : > "$MOCK_CALLS"
+        expect_exit "$failure" env MOCK_FAIL="$failure" sh "$repo/install.sh" --codex
+        expected=1; [ "$failure" -ne 35 ] || expected=3
+        [ "$(wc -l < "$MOCK_CALLS")" -eq "$expected" ]
+        grep -qx 'previous install' "$installed"
+    done
+    printf '%s\n' "$count" > "$test_root/remote-count"
+)
+count=$(cat "$test_root/remote-count")
+printf 'PASS: %s runner, completion, pctx-sleep and download cases; both installation surfaces and reinstall\n' "$count"

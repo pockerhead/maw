@@ -4,6 +4,8 @@
 curl -fsSL https://raw.githubusercontent.com/pockerhead/maw/main/install.sh | sh
 ```
 
+Once the installer is running, each GitHub file download gets up to two retries for transient connection errors, including a failed TLS handshake. An invalid certificate still fails immediately. The installer downloads all files before replacing the installed skills.
+
 With no flags the installer detects which harnesses are present (`claude`, `codex`) and installs a surface for each. Explicit targets: `sh install.sh --claude`, `--codex`, or `--all`; add `--with-reason` for the experimental deliberation surface and `--with-hooks` for its gate. On Windows run it through Git Bash (`sh install.sh`); a native `install.ps1` twin is planned but not shipped yet.
 
 Both surfaces also ship the raw `agents/explorer.md` lookup role. The Claude surface generates `maw-explorer.md` with `Read`, `Grep`, and `Glob`; Codex can use the raw role via the runner with a verified read-only profile. The nine pipeline stages are unchanged.

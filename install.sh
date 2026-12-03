@@ -82,7 +82,21 @@ fetch() {
   if [ "$SOURCE_MODE" = local ]; then
     cp "$SCRIPT_DIR/$1" "$2"
   else
-    curl -fsSL "$REPO/$1" -o "$2"
+    attempt=1
+    while :; do
+      if curl -fsSL --connect-timeout 10 --max-time 60 "$REPO/$1" -o "$2"; then
+        return 0
+      else
+        status=$?
+      fi
+      # Retry transport interruptions, not bad certificates or HTTP errors.
+      case "$status" in 5|6|7|16|18|28|35|52|55|56|92) ;; *) return "$status" ;; esac
+      [ "$attempt" -lt 3 ] || return "$status"
+      rm -f -- "$2"
+      printf 'Download failed (curl %s): %s; retrying (%s/2)\n' "$status" "$1" "$attempt" >&2
+      sleep "$attempt"
+      attempt=$((attempt + 1))
+    done
   fi
 }
 

@@ -343,6 +343,7 @@ mkdir "$test_root/install space"
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
         cmp "$validator" "$surface/skills/maw-execute-task/scripts/stage-completion.sh"
         cmp "$pctx" "$surface/skills/maw-execute-task/scripts/pctx-sleep.sh"
+        cmp "$repo/skills/maw-execute-task/scripts/stage-metrics.py" "$surface/skills/maw-execute-task/scripts/stage-metrics.py"
         cmp "$repo/skills/maw-execute-task/scripts/discover-providers.py" "$surface/skills/maw-execute-task/scripts/discover-providers.py"
         for body in "$repo"/skills/maw-execute-task/agents/*.md; do
             cmp "$body" "$surface/skills/maw-execute-task/agents/$(basename "$body")"

@@ -97,7 +97,13 @@ maw/tasks/done/TASK-001/
 └── metrics.md        ← per-agent tokens / tool uses / duration + task total
 ```
 
-`metrics.md` is written by the orchestrator (not by agents — they never see it). One row per agent attempt, including retries, continuations, and re-spawns, with provider/model/effort columns; usage comes with the native completion notification or from the external CLI's JSON output. Wrap-up appends per-provider `SUBTOTAL` rows plus a `TOTAL` row (spawn count, tool uses, duration — token counts are never summed across providers). Present in every mode.
+`metrics.md` is written by the orchestrator (not by agents — they never see it). One row per agent attempt, including retries, continuations, and re-spawns, with provider/model/effort columns; usage comes from the attempt's native subagent transcript or external CLI capture. `Fresh-in` includes newly cached tokens; `Cache-read` counts only cache hits. The local Python 3 helper returns JSON numbers or `null`, never message text. For example:
+
+```sh
+python3 -I .claude/skills/maw-execute-task/scripts/stage-metrics.py claude-native path/to/agent-transcript.jsonl
+```
+
+For Claude-compatible wrappers use `claude-stream` ([Claude usage and message IDs](https://code.claude.com/docs/en/agent-sdk/cost-tracking)); for a fresh `codex exec --json` capture use `codex-exec` ([events](https://github.com/openai/codex/blob/main/sdk/typescript/src/events.ts), [items](https://github.com/openai/codex/blob/main/sdk/typescript/src/items.ts)). Persisted native usage is deduplicated per response; live Claude stream output tokens come from the terminal result, not intermediate placeholders. Codex exposes action items, not a universal tool counter, and does not provide stage wall time in this stream. Use `--runner-clock` with MAW's original external capture or pass measured `--duration-ms`. Without it a native event span is approximate, not launch-to-exit time. Wrap-up appends per-provider `SUBTOTAL` rows plus a `TOTAL` row (spawn count, tool uses, duration — token counts are never summed across providers). Present in every mode.
 
 **small-fix:** task.md + IMPL_SUMMARY.md + IMPL_REVIEW.md + FIX_SUMMARY.md + QA_REPORT.md + transcripts/ + scratch/ + log.jsonl + metrics.md
 

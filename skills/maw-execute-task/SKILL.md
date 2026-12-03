@@ -515,7 +515,7 @@ The runner sets cwd for both providers. The empty `--setting-sources` argument i
 
 Both attempts use the Shared memory post-spawn lifecycle and get metrics rows. When the reaction is exhausted (fatal, or the retry also fails): use the retained stderr tail and archived partial transcript filename (or `transcript:missing`) in `{TASK_DIR}/SPAWN_FAILURE.md` (stage, resolved profile, failure class, exit status/terminal event, last ~30 lines of stderr), then move the task to `blocked/` using the same mechanics as the QA NEEDS_FIXES path (worktree-aware, both persistence modes — including the local-only copy-back rule from Step 10, commit in git-tracked mode), reconcile the roadmap, and report to the user. This flow applies to native-path spawn failures too (it generalizes the old "retry once" rule).
 
-**Usage parsing for metrics:** codex — from the `turn.completed` event's `usage` object (`input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`); claude external — from the terminal `type: result` event's usage fields in `events.jsonl`; duration — your own wall-clock around the process. Parse failure → `n/a` cells, never a blocked pipeline.
+**Usage parsing for metrics:** run the local stage-metrics helper on this attempt's capture before cleanup, as specified under Metrics ledger. Accounting failures never block a stage.
 
 ### Stage artifact contracts
 
@@ -1076,15 +1076,16 @@ Every task folder carries a `metrics.md` next to `task.md`: `{WORK_ROOT}/{TASK_D
 ```markdown
 # Metrics — TASK-NNN
 
-| # | Step | Agent | Provider | Model | Effort | Outcome | Tool uses | In-tok | Out-tok | Total-tok | Duration |
-|---|------|-------|----------|-------|--------|---------|-----------|--------|---------|-----------|----------|
+| # | Step | Agent | Provider | Model | Effort | Outcome | Tool uses | In-tok | Out-tok | Total-tok | Duration | Fresh-in | Cache-read |
+|---|------|-------|----------|-------|--------|---------|-----------|--------|---------|-----------|----------|----------|------------|
 ```
 
 **After every agent spawn or continuation completes** — every agent, every step, every retry or re-spawn, both transports — append one row: incrementing `#`, step number, agent name (suffix `(retry)` / `(re-spawn N)` when applicable), resolved provider/model/effort, a short outcome (a verdict like `PASS`/`SHIP`/`PREMISE HOLDS`/`PLAN_BLOCKED`, or `ok` / `no-output` / `timeout` / `spawn-fail(exit=N)`), then the numeric columns per transport. A continuation adds `(continued #N)` to the Agent cell, where `N` is the metrics row number of the prior attempt for that stage—never an agent id. Existing attempt markers remain, so a cell can read `implementer (retry, continued #6)`. Outcome cells may suffix `transcript:missing`, `log:malformed=N`, or `log:unvalidated`.
 
-- **Native Claude (Task tool):** after the terminal completion notification, read its Task result `<usage>` trailer (`total_tokens`, `tool_uses`, `duration_ms`). In-tok/Out-tok = `—`, Total-tok = `total_tokens`, Duration from `duration_ms` as `Xm Ys`.
-- **External codex:** from the `turn.completed` usage in `events.jsonl`: In-tok = `input_tokens` (cached input is a **subset** of it — do not add it again), Out-tok = `output_tokens` (reasoning is a subset likewise), Total-tok = In+Out. Note cached/reasoning figures, if interesting, in a footnote line under the table — never in the sums. Tool uses = `n/a` (codex does not emit it). Duration = your wall-clock.
-- **External claude:** from the terminal `type: result` event in `events.jsonl` (`--output-format stream-json --verbose`). Field mapping is fixture-verified per machine (acceptance matrix); until you have parsed a real result on this setup, write `n/a` in the token columns rather than guessing paths. Tool uses `n/a` unless present. Duration = your wall-clock.
+- After terminal completion, run `python3 -I "<installed skill>/scripts/stage-metrics.py" FORMAT "<attempt.jsonl>"` locally (Windows: `py -3 -I` or Python 3 as `python -I`). Pass a file path, not its contents. Select by **wire format**, not model: native subagent JSONL → `claude-native`; fresh external Claude or Claude-compatible launcher stream-json → `claude-stream`; fresh one-shot `codex exec --json` → `codex-exec`. No transcript is sent to a model. Parse the single JSON object; never echo capture lines into the ledger or diagnostics.
+- Native: use the exact matched source from Native Claude harvest. For a continuation add `--previous "<prior archive>"` **before** replacing that archive: it must match the prefix byte for byte. Without a verified attempt boundary never charge the whole history to a continuation. With shared memory off skip native transcript lookup; the external path can still parse its private capture before deletion.
+- On the external private capture pass `--runner-clock` before cleanup to read the runner's UTC `started`/`finished` records. Pass `--duration-ms N` when you have a more precise measured wall time for this attempt (native completion trailer or host clock). Otherwise the helper uses Claude result duration or the native event span; label an `event_span` duration as approximate. Format milliseconds as `Xm Ys`. Native usage trailers may supply missing per-attempt duration and tool count; a trailer-only `total_tokens` may be recorded as `trailer total` in Outcome, not summed as transcript `Total-tok` (different accounting). Never reuse a session-wide trailer for a continuation.
+- Map `tool_calls`, `input_tokens`, `output_tokens`, `total_tokens`, `fresh_input_tokens` and `cache_read_tokens` to the corresponding columns. `In-tok = Fresh-in + Cache-read`; fresh means not served from cache, **including cache writes**. `cache_write_tokens`, when reported, is a subset of fresh, not another addend. Codex tool counts are distinct observable action items, not lifecycle events. On a truncated/interrupted attempt, label any surviving numbers `observed only`. Missing field (`null`), unreadable/ambiguous capture, or unavailable Python → `n/a` for unavailable fields, never zero or an estimate. Keep the row and normal verdict flow. For an existing old-format ledger, keep its header and append `fresh-in=N; cache-read=N` to Outcome instead of altering prior rows.
 
 One spawn = one row; nothing is overwritten. Any field you cannot parse → `n/a`, never a guess, never a blocked pipeline.
 
@@ -1093,12 +1094,12 @@ One spawn = one row; nothing is overwritten. Any field you cannot parse → `n/a
 Worked continuation example:
 
 ```markdown
-| 7 | 6 | implementer (retry, continued #6) | claude | opus | high | ok; log:malformed=1 | 19 | — | — | 48231 | 8m 14s |
+| 7 | 6 | implementer (retry, continued #6) | claude | opus | high | ok; log:malformed=1 | 19 | 47000 | 1231 | 48231 | 8m 14s | 7000 | 40000 |
 ```
 
 Never substitute transcript or log content into this ledger; `metrics.md` remains accounting only and agents never see it.
 
-**At wrap-up (Step 10), before the final status move**, append one `**SUBTOTAL <provider>**` row per provider used (sums of that provider's In/Out/Total-tok and Tool uses) and one final `**TOTAL**` row containing only: spawn count in the Agent column (e.g. `10 spawns / 9 agents`), summed Tool uses, and summed Duration. **Do not sum token counts across providers** — different tokenizers are different currencies; the per-provider subtotals are the accounting.
+**At wrap-up (Step 10), before the final status move**, append one `**SUBTOTAL <provider>**` row per provider used (sums of that provider's In/Out/Total-tok, Fresh-in, Cache-read and Tool uses; mark incomplete columns `n/a` rather than counting missing values as zero) and one final `**TOTAL**` row containing only: spawn count in the Agent column (e.g. `10 spawns / 9 agents`), summed Tool uses, and summed Duration. **Do not sum token counts across providers** — different tokenizers are different currencies; the per-provider subtotals are the accounting.
 
 ## Independent verification
 

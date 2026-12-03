@@ -26,6 +26,54 @@ attempt() {
     printf '\320\237\321\200\320\270\320\262\320\265\321\202 \302\260\r\n' > "$spawn/prompt.md"
 }
 
+# Two orchestrators share one OS temp parent. B stays live (even with an old
+# mtime) while A starts, harvests and cleans up. No global age/name scavenger.
+spawn_dirs="$repo/skills/maw-execute-task/scripts/spawn-dir.sh"
+(
+    TMPDIR="$test_root/shared temp"; export TMPDIR
+    mkdir "$TMPDIR" "$TMPDIR/maw-spawn-legacy"
+    touch -t 200001010000 "$TMPDIR/maw-spawn-legacy"
+    b=$(sh "$spawn_dirs" open); live=$(sh "$spawn_dirs" new "$b")
+    printf test > "$live/prompt.md"
+    sh "$runner" "$work" "$live" events.jsonl - -- sh -c '
+        printf "%s\n" first
+        : > "$1/ready"
+        n=0; until [ -f "$1/release" ]; do
+            n=$((n+1)); [ "$n" -lt 30 ] || exit 19; sleep 1
+        done
+        printf "%s\n" last
+    ' fixture "$test_root" > "$test_root/b-progress" &
+    child=$!
+    trap ': > "$test_root/release"; wait "$child" || :' EXIT
+    n=0; until [ -f "$test_root/ready" ]; do
+        n=$((n+1)); [ "$n" -lt 30 ] || exit 20; sleep 1
+    done
+    touch -t 200001010000 "$b" "$live"
+    a=$(sh "$spawn_dirs" open); own=$(sh "$spawn_dirs" new "$a")
+    [ "$a" != "$b" ]
+    [ -d "$TMPDIR/maw-spawn-legacy" ]
+    expect_exit 64 sh "$spawn_dirs" release "$a" "$live"
+    expect_exit 64 sh "$spawn_dirs" release "$b" "$live"
+    expect_exit 64 sh "$spawn_dirs" release "$a" "$a/../${b##*/}/${live##*/}"
+    printf test > "$own/prompt.md"
+    sh "$runner" "$work" "$own" events.jsonl - -- sh -c 'printf done' > "$test_root/a-progress"
+    mv "$own/events.jsonl" "$test_root/a-harvest"
+    sh "$spawn_dirs" release "$a" "$own"
+    sh "$spawn_dirs" close "$a"
+    [ ! -e "$a" ]
+    [ "$(cat "$live/events.jsonl")" = first ]
+    : > "$test_root/release"; wait "$child"
+    trap - EXIT
+    printf '%s\n' first last > "$test_root/b-expected"
+    cmp "$test_root/b-expected" "$live/events.jsonl"
+    [ -s "$live/runner/finished" ]
+    mv "$live/events.jsonl" "$test_root/b-harvest"
+    sh "$spawn_dirs" release "$b" "$live"
+    sh "$spawn_dirs" close "$b"
+    [ -d "$TMPDIR/maw-spawn-legacy" ]
+)
+count=$((count + 1))
+
 # Stage completion is independent of the transport outcome.
 validator="$repo/skills/maw-execute-task/scripts/stage-completion.sh"
 report="$work/stage summary.md"
@@ -341,6 +389,7 @@ mkdir "$test_root/install space"
     done
     for surface in .claude .agents; do
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
+        cmp "$spawn_dirs" "$surface/skills/maw-execute-task/scripts/spawn-dir.sh"
         cmp "$validator" "$surface/skills/maw-execute-task/scripts/stage-completion.sh"
         cmp "$pctx" "$surface/skills/maw-execute-task/scripts/pctx-sleep.sh"
         cmp "$repo/skills/maw-execute-task/scripts/stage-metrics.py" "$surface/skills/maw-execute-task/scripts/stage-metrics.py"

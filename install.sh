@@ -107,6 +107,7 @@ for a in $RAW_AGENTS; do
   fetch "skills/maw-execute-task/agents/$a.md" "$TMP/agent-$a.md"
 done
 fetch "skills/maw-execute-task/scripts/runner.sh" "$TMP/runner.sh"
+fetch "skills/maw-execute-task/scripts/spawn-dir.sh" "$TMP/spawn-dir.sh"
 fetch "skills/maw-execute-task/scripts/stage-completion.sh" "$TMP/stage-completion.sh"
 fetch "skills/maw-execute-task/scripts/pctx-sleep.sh" "$TMP/pctx-sleep.sh"
 fetch "skills/maw-execute-task/scripts/discover-providers.py" "$TMP/discover-providers.py"
@@ -140,6 +141,7 @@ install_surface() {
   done
   mkdir -p "$root/maw-execute-task/scripts"
   cp "$TMP/runner.sh" "$root/maw-execute-task/scripts/runner.sh"
+  cp "$TMP/spawn-dir.sh" "$root/maw-execute-task/scripts/spawn-dir.sh"
   cp "$TMP/stage-completion.sh" "$root/maw-execute-task/scripts/stage-completion.sh"
   cp "$TMP/pctx-sleep.sh" "$root/maw-execute-task/scripts/pctx-sleep.sh"
   cp "$TMP/discover-providers.py" "$root/maw-execute-task/scripts/discover-providers.py"
@@ -315,6 +317,7 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
   echo "  .claude/skills/{maw-execute-task,maw-tasks,maw-context,maw-update}/SKILL.md"
   echo "  .claude/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .claude/skills/maw-execute-task/scripts/runner.sh"
+  echo "  .claude/skills/maw-execute-task/scripts/spawn-dir.sh"
   echo "  .claude/skills/maw-execute-task/scripts/stage-completion.sh"
   echo "  .claude/skills/maw-execute-task/scripts/pctx-sleep.sh"
   echo "  .claude/skills/maw-execute-task/scripts/discover-providers.py"
@@ -343,6 +346,7 @@ if [ $INSTALL_CODEX -eq 1 ]; then
   echo "  .agents/skills/{maw-execute-task,maw-tasks,maw-context,maw-update}/SKILL.md"
   echo "  .agents/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .agents/skills/maw-execute-task/scripts/runner.sh"
+  echo "  .agents/skills/maw-execute-task/scripts/spawn-dir.sh"
   echo "  .agents/skills/maw-execute-task/scripts/stage-completion.sh"
   echo "  .agents/skills/maw-execute-task/scripts/pctx-sleep.sh"
   echo "  .agents/skills/maw-execute-task/scripts/discover-providers.py"

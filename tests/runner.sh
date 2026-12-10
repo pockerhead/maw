@@ -1,8 +1,9 @@
 #!/bin/sh
-# Local transport/installation fixtures. No provider calls or additional runtime.
+# Local transport/installation fixtures. No provider calls.
 set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 runner=${1:-"$repo/skills/maw-execute-task/scripts/runner.sh"}
+transport() { sh "$runner" --transport-only "$@"; }
 temp_parent=$(CDPATH= cd -- "${TMPDIR:-/tmp}" && pwd -P)
 test_root=$(mktemp -d "$temp_parent/maw-runner-test.XXXXXX")
 cleanup() {
@@ -11,6 +12,13 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$test_root/work space"
 work="$test_root/work space"
+py=${MAW_PYTHON:-python}
+if [ -z "${MAW_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then py=python3; fi
+mkdir -p "$test_root/home/.claude"
+printf '%s\n' '<engineering_character>' 'fixture, not operator instructions' '</engineering_character>' > "$test_root/home/.claude/CLAUDE.md"
+HOME="$test_root/home"
+USERPROFILE=$("$py" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$HOME")
+export HOME USERPROFILE
 count=0
 expect_exit() {
     expected=$1; shift
@@ -35,7 +43,7 @@ spawn_dirs="$repo/skills/maw-execute-task/scripts/spawn-dir.sh"
     touch -t 200001010000 "$TMPDIR/maw-spawn-legacy"
     b=$(sh "$spawn_dirs" open); live=$(sh "$spawn_dirs" new "$b")
     printf test > "$live/prompt.md"
-    sh "$runner" "$work" "$live" events.jsonl - -- sh -c '
+    transport "$work" "$live" events.jsonl - -- sh -c '
         printf "%s\n" first
         : > "$1/ready"
         n=0; until [ -f "$1/release" ]; do
@@ -56,7 +64,7 @@ spawn_dirs="$repo/skills/maw-execute-task/scripts/spawn-dir.sh"
     expect_exit 64 sh "$spawn_dirs" release "$b" "$live"
     expect_exit 64 sh "$spawn_dirs" release "$a" "$a/../${b##*/}/${live##*/}"
     printf test > "$own/prompt.md"
-    sh "$runner" "$work" "$own" events.jsonl - -- sh -c 'printf done' > "$test_root/a-progress"
+    transport "$work" "$own" events.jsonl - -- sh -c 'printf done' > "$test_root/a-progress"
     mv "$own/events.jsonl" "$test_root/a-harvest"
     sh "$spawn_dirs" release "$a" "$own"
     sh "$spawn_dirs" close "$a"
@@ -107,7 +115,7 @@ expect_exit 65 sh "$validator" fixer "$report"
 expect_exit 64 sh "$validator" implementer "$report" 02
 
 attempt success
-expect_exit 0 sh "$runner" "$work" "$spawn" result.json "$work/artifact.md" -- sh -c '
+expect_exit 0 transport "$work" "$spawn" result.json "$work/artifact.md" -- sh -c '
     [ "$PWD" = "$1" ] && [ -f "$2/runner/started" ] || exit 9
     [ "$3" = "literal \$(no-exec); *" ] && [ "$4" = "" ] || exit 10
     cat > "$1/artifact.md"
@@ -120,15 +128,15 @@ cmp "$spawn/prompt.md" "$spawn/result.json"
 [ "$(cat "$spawn/runner/exit-code")" = 0 ]
 [ "$(cat "$spawn/runner/artifact")" = present ]
 [ -s "$spawn/runner/finished" ]
-expect_exit 64 sh "$runner" "$work" "$spawn" result.json - -- true
+expect_exit 64 transport "$work" "$spawn" result.json - -- true
 
 attempt stale
-expect_exit 64 sh "$runner" "$work" "$spawn" result.json "$work/artifact.md" -- sh -c 'exit 99'
+expect_exit 64 transport "$work" "$spawn" result.json "$work/artifact.md" -- sh -c 'exit 99'
 [ ! -d "$spawn/runner" ]
 cmp "$spawn/prompt.md" "$work/artifact.md"
 
 attempt failure
-expect_exit 23 sh "$runner" "$work" "$spawn" events.jsonl "$work/missing.md" -- sh -c 'printf partial; printf error >&2; exit 23'
+expect_exit 23 transport "$work" "$spawn" events.jsonl "$work/missing.md" -- sh -c 'printf partial; printf error >&2; exit 23'
 [ "$(cat "$spawn/events.jsonl")" = partial ]
 [ "$(cat "$spawn/stderr.log")" = error ]
 [ "$(cat "$spawn/runner/exit-code")" = 23 ]
@@ -136,7 +144,7 @@ expect_exit 23 sh "$runner" "$work" "$spawn" events.jsonl "$work/missing.md" -- 
 # The child waits for the visible progress before finishing: a buffered display
 # cannot pass this case. JSONL capture must still be byte-for-byte unchanged.
 attempt live
-expect_exit 0 sh "$runner" "$work" "$spawn" events.jsonl "$work/live.md" -- sh -c '
+expect_exit 0 transport "$work" "$spawn" events.jsonl "$work/live.md" -- sh -c '
     printf "%s\n" "{\"type\":\"assistant\"}"
     n=0
     until grep -q "maw: assistant" "$2"; do
@@ -156,7 +164,7 @@ printf '%s\n' '{"type":"assistant"}' '{"type":"result"}' > "$test_root/expected.
 
 # MAW_RUNNER_PROGRESS=0 drops the event stream but keeps start/exit lines and capture.
 attempt quiet
-expect_exit 0 env MAW_RUNNER_PROGRESS=0 sh "$runner" "$work" "$spawn" events.jsonl "$work/quiet.md" -- sh -c '
+MAW_RUNNER_PROGRESS=0 expect_exit 0 transport "$work" "$spawn" events.jsonl "$work/quiet.md" -- sh -c '
     printf "%s\n" "{\"type\":\"assistant\"}"
     sleep 2
     printf "%s\n" "{\"type\":\"result\"}"
@@ -170,7 +178,7 @@ cmp "$test_root/expected.jsonl" "$spawn/events.jsonl"
 # Closing the host stdout reader must not break the provider or truncate capture.
 attempt closed-reader
 (
-    expect_exit 0 sh "$runner" "$work" "$spawn" events.jsonl "$work/closed-reader.md" -- sh -c '
+    expect_exit 0 transport "$work" "$spawn" events.jsonl "$work/closed-reader.md" -- sh -c '
         sleep 1
         printf "%s\n" "{\"type\":\"assistant\"}"
         sleep 1
@@ -186,45 +194,99 @@ count=$((count + 1))
 
 attempt umask
 expected_umask=$(umask)
-expect_exit 0 sh "$runner" "$work" "$spawn" result.json "$work/umask.md" -- sh -c 'umask > "$1"' fixture "$work/umask.md"
+expect_exit 0 transport "$work" "$spawn" result.json "$work/umask.md" -- sh -c 'umask > "$1"' fixture "$work/umask.md"
 [ "$(cat "$work/umask.md")" = "$expected_umask" ]
 
 for status in 64 65; do
     attempt "child-$status"
-    expect_exit "$status" sh "$runner" "$work" "$spawn" events.jsonl - -- sh -c 'exit "$1"' fixture "$status"
+    expect_exit "$status" transport "$work" "$spawn" events.jsonl - -- sh -c 'exit "$1"' fixture "$status"
     [ "$(cat "$spawn/runner/exit-code")" = "$status" ]
 done
 
 attempt missing
-expect_exit 65 sh "$runner" "$work" "$spawn" result.json "$work/missing.md" -- true
+expect_exit 65 transport "$work" "$spawn" result.json "$work/missing.md" -- true
 [ "$(cat "$spawn/runner/exit-code")" = 0 ]
 [ "$(cat "$spawn/runner/artifact")" = missing ]
 
 attempt empty
-expect_exit 65 sh "$runner" "$work" "$spawn" result.json "$work/empty.md" -- sh -c ': > "$1"' fixture "$work/empty.md"
+expect_exit 65 transport "$work" "$spawn" result.json "$work/empty.md" -- sh -c ': > "$1"' fixture "$work/empty.md"
 
 attempt materialize
-expect_exit 0 sh "$runner" "$work" "$spawn" result.json - -- sh -c 'printf final-message'
+expect_exit 0 transport "$work" "$spawn" result.json - -- sh -c 'printf final-message'
 [ "$(cat "$spawn/runner/artifact")" = materialize ]
 [ "$(cat "$spawn/result.json")" = final-message ]
 
 attempt unavailable
-expect_exit 127 sh "$runner" "$work" "$spawn" result.json - -- maw-no-such-provider-command
+expect_exit 127 transport "$work" "$spawn" result.json - -- maw-no-such-provider-command
 [ "$(cat "$spawn/runner/exit-code")" = 127 ]
 
 attempt badcapture
-expect_exit 64 sh "$runner" "$work" "$spawn" ../escape - -- true
+expect_exit 64 transport "$work" "$spawn" ../escape - -- true
 [ ! -e "$test_root/escape" ]
 
 attempt relative
-expect_exit 64 sh "$runner" "$work" "$spawn" result.json relative.md -- true
+expect_exit 64 transport "$work" "$spawn" result.json relative.md -- true
 
 attempt noprompt
 mv "$spawn/prompt.md" "$spawn/other.md"
-expect_exit 64 sh "$runner" "$work" "$spawn" result.json - -- true
+expect_exit 64 transport "$work" "$spawn" result.json - -- true
 
 attempt badcwd
-expect_exit 64 sh "$runner" "$test_root/absent" "$spawn" result.json - -- true
+expect_exit 64 transport "$test_root/absent" "$spawn" result.json - -- true
+
+# A regular stage has no raw-prompt fallback. Check both system transports
+# against all installed raw roles with local stand-ins, not live model calls.
+helper="$repo/skills/maw-execute-task/scripts/stage-system.py"
+digest=$("$py" -I "$helper" digest)
+attempt old-invocation
+expect_exit 64 sh "$runner" "$work" "$spawn" result.json - -- sh -c 'exit 99'
+attempt stale-digest
+cp "$HOME/.claude/CLAUDE.md" "$HOME/.claude/hold.md"
+printf '%s\n' '<engineering_character>' 'changed after preflight' '</engineering_character>' > "$HOME/.claude/CLAUDE.md"
+expect_exit 64 sh "$runner" --stage claude qa "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
+[ ! -e "$spawn/runner/started" ]
+mv -f "$HOME/.claude/hold.md" "$HOME/.claude/CLAUDE.md"
+attempt missing-role
+expect_exit 64 sh "$runner" --stage claude missing-role "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
+[ ! -e "$spawn/runner/started" ]
+cat > "$test_root/mock-provider" <<'SH'
+#!/bin/sh
+exec "$MAW_FIXTURE_PY" -I -c '
+import json, os, sys
+from pathlib import Path
+if os.environ["MAW_FIXTURE_KIND"] == "codex":
+    assert sys.argv[1:] == ["-c", "project_doc_max_bytes=0"]
+    key, value = (Path(os.environ["CODEX_HOME"]) / "config.toml").read_text(encoding="utf-8").split(" = ", 1)
+    assert key == "developer_instructions"
+    instructions = json.loads(value)
+else:
+    assert sys.argv[1] == "--append-system-prompt-file"
+    instructions = Path(sys.argv[2]).read_text(encoding="utf-8")
+prefix = (Path.home() / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+assert instructions == prefix + "\n" + Path(os.environ["MAW_FIXTURE_BODY"]).read_text(encoding="utf-8")
+assert sys.stdin.buffer.read() == Path(os.environ["MAW_FIXTURE_PROMPT"]).read_bytes()
+' "$@"
+SH
+chmod +x "$test_root/mock-provider"
+MAW_FIXTURE_PY="$py"; export MAW_FIXTURE_PY
+for body in "$repo/skills/maw-execute-task/agents/"*.md; do
+    stem=$(basename "$body" .md)
+    for route in claude claudex deepseek kimi codex; do
+        attempt "$route-$stem"
+        kind=claude
+        if [ "$route" = codex ]; then
+            kind=codex
+            mkdir "$spawn/codex-home"
+        fi
+        MAW_FIXTURE_KIND="$kind" MAW_FIXTURE_BODY="$body" MAW_FIXTURE_PROMPT="$spawn/prompt.md" \
+            expect_exit 0 sh "$runner" --stage "$kind" "$stem" "$digest" "$work" "$spawn" result.json - -- "$test_root/mock-provider"
+    done
+done
+mv "$HOME/.claude/CLAUDE.md" "$HOME/.claude/hold.md"
+attempt no-source
+expect_exit 64 sh "$runner" --stage claude qa "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
+[ ! -e "$spawn/runner/started" ]
+mv "$HOME/.claude/hold.md" "$HOME/.claude/CLAUDE.md"
 
 # pctx-sleep.sh fixtures: overflow, refs, holder, restore, validate, migrate-check.
 pctx="$repo/skills/maw-execute-task/scripts/pctx-sleep.sh"
@@ -384,11 +446,27 @@ mkdir "$test_root/install space"
     grep -qx 'tools: Read, Grep, Glob' .claude/agents/maw-explorer.md
     grep -qx 'model: haiku' .claude/agents/maw-explorer.md
     grep -qx 'effort: low' .claude/agents/maw-explorer.md
+    natives=0
+    for body in "$repo/skills/maw-execute-task/agents/"*.md; do
+        stem=$(basename "$body" .md)
+        if [ "$stem" = explorer ]; then
+            "$py" -I "$helper" verify-native "$digest" .claude/agents/maw-explorer.md
+        else
+            for variant in -low -medium -high -xhigh -max; do
+                "$py" -I "$helper" verify-native "$digest" ".claude/agents/maw-$stem$variant.md"
+                natives=$((natives + 1))
+            done
+        fi
+    done
+    [ "$natives" -eq 45 ]
+    printf '%s\n' '---' 'name: mock' '---' 'role without prefix' > "$test_root/stale-native.md"
+    expect_exit 1 "$py" -I "$helper" verify-native "$digest" "$test_root/stale-native.md"
     for tier in quick medium 'very thorough'; do
         grep -Fq "| \`$tier\` |" .claude/agents/maw-explorer.md
     done
     for surface in .claude .agents; do
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
+        cmp "$helper" "$surface/skills/maw-execute-task/scripts/stage-system.py"
         cmp "$spawn_dirs" "$surface/skills/maw-execute-task/scripts/spawn-dir.sh"
         cmp "$validator" "$surface/skills/maw-execute-task/scripts/stage-completion.sh"
         cmp "$pctx" "$surface/skills/maw-execute-task/scripts/pctx-sleep.sh"
@@ -398,6 +476,17 @@ mkdir "$test_root/install space"
             cmp "$body" "$surface/skills/maw-execute-task/agents/$(basename "$body")"
         done
     done
+)
+# A Git checkout receives the private prefix only in ignored, untracked variants.
+mkdir "$test_root/git-install"
+(
+    cd "$test_root/git-install"
+    git init -q
+    sh "$repo/install.sh" --claude > "$test_root/git-install.log"
+    expect_exit 1 "$py" -I "$helper" verify-native "$digest" .claude/agents/maw-qa-low.md
+    printf '%s\n' '/.claude/agents/' > .git/info/exclude
+    sh "$repo/install.sh" --claude >> "$test_root/git-install.log"
+    "$py" -I "$helper" verify-native "$digest" .claude/agents/maw-qa-low.md
 )
 # Exercise remote downloads with a fake curl that can leave partial files.
 mkdir "$test_root/mock-bin" "$test_root/remote-install"

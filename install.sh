@@ -107,6 +107,7 @@ for a in $RAW_AGENTS; do
   fetch "skills/maw-execute-task/agents/$a.md" "$TMP/agent-$a.md"
 done
 fetch "skills/maw-execute-task/scripts/runner.sh" "$TMP/runner.sh"
+fetch "skills/maw-execute-task/scripts/stage-system.py" "$TMP/stage-system.py"
 fetch "skills/maw-execute-task/scripts/spawn-dir.sh" "$TMP/spawn-dir.sh"
 fetch "skills/maw-execute-task/scripts/stage-completion.sh" "$TMP/stage-completion.sh"
 fetch "skills/maw-execute-task/scripts/pctx-sleep.sh" "$TMP/pctx-sleep.sh"
@@ -141,6 +142,7 @@ install_surface() {
   done
   mkdir -p "$root/maw-execute-task/scripts"
   cp "$TMP/runner.sh" "$root/maw-execute-task/scripts/runner.sh"
+  cp "$TMP/stage-system.py" "$root/maw-execute-task/scripts/stage-system.py"
   cp "$TMP/spawn-dir.sh" "$root/maw-execute-task/scripts/spawn-dir.sh"
   cp "$TMP/stage-completion.sh" "$root/maw-execute-task/scripts/stage-completion.sh"
   cp "$TMP/pctx-sleep.sh" "$root/maw-execute-task/scripts/pctx-sleep.sh"
@@ -155,6 +157,34 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
   # Generate everything in the staging dir first, install with one copy pass —
   # a failure mid-generation leaves the target directories untouched.
   mkdir -p "$TMP/claude-agents"
+  native_prefix="$TMP/native-prefix.md"
+  py=${MAW_PYTHON:-python}
+  if [ -z "${MAW_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then py=python3; fi
+  : > "$TMP/empty-prefix.md"
+  native_storage_ok=1
+  if ! command -v git >/dev/null 2>&1; then
+    native_storage_ok=0
+  elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    for agent in $AGENTS explorer; do
+      variants=$EFFORTS
+      [ "$agent" != explorer ] || variants=none
+      for eff in $variants; do
+        suffix="-$eff"
+        [ "$eff" != none ] || suffix=
+        target=".claude/agents/maw-$agent$suffix.md"
+        if git ls-files --error-unmatch -- "$target" >/dev/null 2>&1 || ! git check-ignore -q -- "$target"; then
+          native_storage_ok=0
+        fi
+      done
+    done
+  fi
+  if [ "$native_storage_ok" -ne 1 ] || [ -L .claude ] || [ -L .claude/agents ]; then
+    echo 'Native MAW stages disabled: keep generated stage agent files local and Git-ignored, then reinstall.' >&2
+    native_prefix="$TMP/empty-prefix.md"
+  elif ! "$py" -I "$TMP/stage-system.py" prefix "$native_prefix"; then
+    echo 'Native MAW stages disabled: restore the local engineering block and reinstall.' >&2
+    native_prefix="$TMP/empty-prefix.md"
+  fi
   for agent in $AGENTS; do
     for eff in $EFFORTS; do
       out="$TMP/claude-agents/maw-$agent-$eff.md"
@@ -164,13 +194,13 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
         printf 'description: Private to the MAW pipeline (effort=%s). Invoked only by the maw-execute-task orchestrator via subagent_type. Do not invoke directly.\n' "$eff"
         printf 'effort: %s\n' "$eff"
         printf -- '---\n\n'
-        cat "$TMP/agent-$agent.md"
+        cat "$native_prefix" "$TMP/agent-$agent.md"
       } > "$out"
     done
   done
   {
     printf -- '%s\n' '---' 'name: maw-explorer' 'description: Optional read-only MAW lookup helper. Invoked by the orchestrator.' 'model: haiku' 'effort: low' 'tools: Read, Grep, Glob' '---' ''
-    cat "$TMP/agent-explorer.md"
+    cat "$native_prefix" "$TMP/agent-explorer.md"
   } > "$TMP/claude-agents/maw-explorer.md"
   # Reason-chain roles: same variant mechanism, different owner skill.
   if [ $WITH_REASON -eq 1 ]; then
@@ -317,6 +347,7 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
   echo "  .claude/skills/{maw-execute-task,maw-tasks,maw-context,maw-update}/SKILL.md"
   echo "  .claude/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .claude/skills/maw-execute-task/scripts/runner.sh"
+  echo "  .claude/skills/maw-execute-task/scripts/stage-system.py"
   echo "  .claude/skills/maw-execute-task/scripts/spawn-dir.sh"
   echo "  .claude/skills/maw-execute-task/scripts/stage-completion.sh"
   echo "  .claude/skills/maw-execute-task/scripts/pctx-sleep.sh"
@@ -346,6 +377,7 @@ if [ $INSTALL_CODEX -eq 1 ]; then
   echo "  .agents/skills/{maw-execute-task,maw-tasks,maw-context,maw-update}/SKILL.md"
   echo "  .agents/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .agents/skills/maw-execute-task/scripts/runner.sh"
+  echo "  .agents/skills/maw-execute-task/scripts/stage-system.py"
   echo "  .agents/skills/maw-execute-task/scripts/spawn-dir.sh"
   echo "  .agents/skills/maw-execute-task/scripts/stage-completion.sh"
   echo "  .agents/skills/maw-execute-task/scripts/pctx-sleep.sh"

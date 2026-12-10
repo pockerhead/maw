@@ -1,6 +1,7 @@
 #!/bin/sh
 # One synchronous external attempt. Provider flags and lifecycle belong to SKILL.md.
-# Usage: sh runner.sh WORK_ROOT SPAWN_TMP CAPTURE ARTIFACT -- COMMAND [ARG...]
+# Usage: sh runner.sh --stage TRANSPORT STEM SHA256 WORK_ROOT SPAWN_TMP CAPTURE ARTIFACT -- COMMAND [ARG...]
+# Non-stage transport probes use --transport-only instead of --stage TRANSPORT STEM SHA256.
 # ARTIFACT is an absolute path, or - for an explicitly sanctioned materialization.
 set -eu
 child_umask=$(umask)
@@ -8,6 +9,17 @@ umask 077
 
 fail() { printf '%s\n' "maw runner: $*" >&2; exit 64; }
 
+transport=
+case "${1:-}" in
+    --stage)
+        [ "$#" -ge 10 ] || fail 'expected --stage TRANSPORT STEM SHA256 before runner arguments'
+        transport=$2 stem=$3 sha256=$4
+        case "$transport" in claude|codex) ;; *) fail 'unknown stage transport' ;; esac
+        case "$stem" in ''|*[!a-z0-9-]*) fail 'invalid stage stem' ;; esac
+        shift 4 ;;
+    --transport-only) shift ;;
+    *) fail 'choose --stage or the non-stage --transport-only mode' ;;
+esac
 [ "$#" -ge 6 ] || fail 'expected WORK_ROOT SPAWN_TMP CAPTURE ARTIFACT -- COMMAND [ARG...]'
 work_root=$1
 spawn_tmp=$2
@@ -30,6 +42,37 @@ fi
 [ ! -e "$spawn_tmp/stderr.log" ] && [ ! -L "$spawn_tmp/stderr.log" ] || fail 'stderr.log already exists'
 # mkdir is also the per-directory attempt lock: never reuse a spawn directory.
 mkdir "$spawn_tmp/runner" || fail 'spawn directory already used or not writable'
+if [ -n "$transport" ]; then
+    scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || fail 'cannot locate stage system helper'
+    role="$scripts/../agents/$stem.md"
+    py=${MAW_PYTHON:-python}
+    if [ -z "${MAW_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then py=python3; fi
+    launcher=$1; shift
+    case "$transport" in
+        claude)
+            for arg do
+                case "$arg" in --system-prompt*|--append-system-prompt*|--agent|--agent=*|--agents|--agents=*) fail 'stage system overrides are not allowed' ;; esac
+            done
+            system_file="$spawn_tmp/runner/system.md"
+            "$py" -I "$scripts/stage-system.py" claude "$sha256" "$role" "$system_file" || fail 'could not assemble stage system'
+            set -- "$launcher" "$@" --append-system-prompt-file "$system_file"
+            ;;
+        codex)
+            for arg do
+                case "$arg" in --ignore-user-config|--profile|--profile=*|-p*|*model_instructions_file=*|*developer_instructions=*|*project_doc_max_bytes=*) fail 'stage config overrides are not allowed' ;; esac
+            done
+            [ -d "$spawn_tmp/codex-home" ] && [ ! -L "$spawn_tmp/codex-home" ] || fail 'private codex-home is required'
+            CODEX_HOME="$spawn_tmp/codex-home"
+            for entry in "$CODEX_HOME"/* "$CODEX_HOME"/.[!.]* "$CODEX_HOME"/..?*; do
+                [ -e "$entry" ] || [ -L "$entry" ] || continue
+                [ "$entry" = "$CODEX_HOME/auth.json" ] && [ -f "$entry" ] && [ ! -L "$entry" ] || fail 'unexpected file in private codex-home'
+            done
+            export CODEX_HOME
+            "$py" -I "$scripts/stage-system.py" codex "$sha256" "$role" "$CODEX_HOME/config.toml" || fail 'could not assemble stage system'
+            set -- "$launcher" -c project_doc_max_bytes=0 "$@"
+            ;;
+    esac
+fi
 cd -- "$work_root" || fail 'cannot enter work root'
 date -u '+%Y-%m-%dT%H:%M:%SZ' > "$spawn_tmp/runner/started"
 

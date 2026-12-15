@@ -108,6 +108,7 @@ for a in $RAW_AGENTS; do
 done
 fetch "skills/maw-execute-task/scripts/runner.sh" "$TMP/runner.sh"
 fetch "skills/maw-execute-task/scripts/stage-system.py" "$TMP/stage-system.py"
+fetch "skills/maw-execute-task/scripts/engineering_character.md" "$TMP/engineering_character.md"
 fetch "skills/maw-execute-task/scripts/spawn-dir.sh" "$TMP/spawn-dir.sh"
 fetch "skills/maw-execute-task/scripts/stage-completion.sh" "$TMP/stage-completion.sh"
 fetch "skills/maw-execute-task/scripts/pctx-sleep.sh" "$TMP/pctx-sleep.sh"
@@ -143,6 +144,7 @@ install_surface() {
   mkdir -p "$root/maw-execute-task/scripts"
   cp "$TMP/runner.sh" "$root/maw-execute-task/scripts/runner.sh"
   cp "$TMP/stage-system.py" "$root/maw-execute-task/scripts/stage-system.py"
+  cp "$TMP/engineering_character.md" "$root/maw-execute-task/scripts/engineering_character.md"
   cp "$TMP/spawn-dir.sh" "$root/maw-execute-task/scripts/spawn-dir.sh"
   cp "$TMP/stage-completion.sh" "$root/maw-execute-task/scripts/stage-completion.sh"
   cp "$TMP/pctx-sleep.sh" "$root/maw-execute-task/scripts/pctx-sleep.sh"
@@ -182,7 +184,7 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
     echo 'Native MAW stages disabled: keep generated stage agent files local and Git-ignored, then reinstall.' >&2
     native_prefix="$TMP/empty-prefix.md"
   elif ! "$py" -I "$TMP/stage-system.py" prefix "$native_prefix"; then
-    echo 'Native MAW stages disabled: restore the local engineering block and reinstall.' >&2
+    echo 'Native MAW stages disabled: the installed engineering block is missing or malformed; reinstall MAW.' >&2
     native_prefix="$TMP/empty-prefix.md"
   fi
   for agent in $AGENTS; do
@@ -348,6 +350,7 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
   echo "  .claude/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .claude/skills/maw-execute-task/scripts/runner.sh"
   echo "  .claude/skills/maw-execute-task/scripts/stage-system.py"
+  echo "  .claude/skills/maw-execute-task/scripts/engineering_character.md"
   echo "  .claude/skills/maw-execute-task/scripts/spawn-dir.sh"
   echo "  .claude/skills/maw-execute-task/scripts/stage-completion.sh"
   echo "  .claude/skills/maw-execute-task/scripts/pctx-sleep.sh"
@@ -378,6 +381,7 @@ if [ $INSTALL_CODEX -eq 1 ]; then
   echo "  .agents/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
   echo "  .agents/skills/maw-execute-task/scripts/runner.sh"
   echo "  .agents/skills/maw-execute-task/scripts/stage-system.py"
+  echo "  .agents/skills/maw-execute-task/scripts/engineering_character.md"
   echo "  .agents/skills/maw-execute-task/scripts/spawn-dir.sh"
   echo "  .agents/skills/maw-execute-task/scripts/stage-completion.sh"
   echo "  .agents/skills/maw-execute-task/scripts/pctx-sleep.sh"

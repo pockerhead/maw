@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Сборка системных инструкций MAW; сам источник остаётся у оператора."""
+"""Сборка системных инструкций MAW из установленной копии блока."""
 
 import argparse
 import hashlib
@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 TAG = re.compile(rb"^</?engineering_character>\r?$", re.MULTILINE)
+BLOCK = Path(__file__).resolve().parent / "engineering_character.md"
 
 
 def engineering_block(path):
@@ -41,7 +42,7 @@ def main():
             command.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
-        block = engineering_block(Path.home() / ".claude" / "CLAUDE.md")
+        block = engineering_block(BLOCK)
         if args.mode == "digest":
             print(digest(block))
             return

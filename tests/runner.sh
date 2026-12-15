@@ -15,7 +15,7 @@ work="$test_root/work space"
 py=${MAW_PYTHON:-python}
 if [ -z "${MAW_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then py=python3; fi
 mkdir -p "$test_root/home/.claude"
-printf '%s\n' '<engineering_character>' 'fixture, not operator instructions' '</engineering_character>' > "$test_root/home/.claude/CLAUDE.md"
+printf '%s\n' '<engineering_character>' 'decoy global block that must not be read' '</engineering_character>' > "$test_root/home/.claude/CLAUDE.md"
 HOME="$test_root/home"
 USERPROFILE=$("$py" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$HOME")
 export HOME USERPROFILE
@@ -237,15 +237,22 @@ expect_exit 64 transport "$test_root/absent" "$spawn" result.json - -- true
 # A regular stage has no raw-prompt fallback. Check both system transports
 # against all installed raw roles with local stand-ins, not live model calls.
 helper="$repo/skills/maw-execute-task/scripts/stage-system.py"
+blockfile="$repo/skills/maw-execute-task/scripts/engineering_character.md"
 digest=$("$py" -I "$helper" digest)
+mutated_skill="$test_root/mutated-skill"
+cp -R "$repo/skills/maw-execute-task" "$mutated_skill"
+mutated_runner="$mutated_skill/scripts/runner.sh"
 attempt old-invocation
 expect_exit 64 sh "$runner" "$work" "$spawn" result.json - -- sh -c 'exit 99'
 attempt stale-digest
-cp "$HOME/.claude/CLAUDE.md" "$HOME/.claude/hold.md"
-printf '%s\n' '<engineering_character>' 'changed after preflight' '</engineering_character>' > "$HOME/.claude/CLAUDE.md"
-expect_exit 64 sh "$runner" --stage claude qa "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
+mv "$mutated_skill/scripts/engineering_character.md" "$test_root/original-block.md"
+printf '%s\n' '<engineering_character>' 'changed after preflight' '</engineering_character>' > "$mutated_skill/scripts/engineering_character.md"
+expect_exit 64 sh "$mutated_runner" --stage claude qa "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
 [ ! -e "$spawn/runner/started" ]
-mv -f "$HOME/.claude/hold.md" "$HOME/.claude/CLAUDE.md"
+attempt missing-source
+rm "$mutated_skill/scripts/engineering_character.md"
+expect_exit 64 sh "$mutated_runner" --stage claude qa "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
+[ ! -e "$spawn/runner/started" ]
 attempt missing-role
 expect_exit 64 sh "$runner" --stage claude missing-role "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
 [ ! -e "$spawn/runner/started" ]
@@ -258,12 +265,13 @@ if os.environ["MAW_FIXTURE_KIND"] == "codex":
     assert sys.argv[1:] == ["-c", "project_doc_max_bytes=0"]
     key, value = (Path(os.environ["CODEX_HOME"]) / "config.toml").read_text(encoding="utf-8").split(" = ", 1)
     assert key == "developer_instructions"
-    instructions = json.loads(value)
+    instructions = json.loads(value).encode("utf-8")
 else:
     assert sys.argv[1] == "--append-system-prompt-file"
-    instructions = Path(sys.argv[2]).read_text(encoding="utf-8")
-prefix = (Path.home() / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
-assert instructions == prefix + "\n" + Path(os.environ["MAW_FIXTURE_BODY"]).read_text(encoding="utf-8")
+    instructions = Path(sys.argv[2]).read_bytes()
+block = Path(os.environ["MAW_FIXTURE_BLOCK"]).read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n")
+body = Path(os.environ["MAW_FIXTURE_BODY"]).read_bytes().replace(b"\r\n", b"\n")
+assert instructions == block + b"\n\n" + body
 assert sys.stdin.buffer.read() == Path(os.environ["MAW_FIXTURE_PROMPT"]).read_bytes()
 ' "$@"
 SH
@@ -278,15 +286,10 @@ for body in "$repo/skills/maw-execute-task/agents/"*.md; do
             kind=codex
             mkdir "$spawn/codex-home"
         fi
-        MAW_FIXTURE_KIND="$kind" MAW_FIXTURE_BODY="$body" MAW_FIXTURE_PROMPT="$spawn/prompt.md" \
+        MAW_FIXTURE_KIND="$kind" MAW_FIXTURE_BODY="$body" MAW_FIXTURE_PROMPT="$spawn/prompt.md" MAW_FIXTURE_BLOCK="$blockfile" \
             expect_exit 0 sh "$runner" --stage "$kind" "$stem" "$digest" "$work" "$spawn" result.json - -- "$test_root/mock-provider"
     done
 done
-mv "$HOME/.claude/CLAUDE.md" "$HOME/.claude/hold.md"
-attempt no-source
-expect_exit 64 sh "$runner" --stage claude qa "$digest" "$work" "$spawn" result.json - -- sh -c 'exit 99'
-[ ! -e "$spawn/runner/started" ]
-mv "$HOME/.claude/hold.md" "$HOME/.claude/CLAUDE.md"
 
 # pctx-sleep.sh fixtures: overflow, refs, holder, restore, validate, migrate-check.
 pctx="$repo/skills/maw-execute-task/scripts/pctx-sleep.sh"
@@ -467,6 +470,8 @@ mkdir "$test_root/install space"
     for surface in .claude .agents; do
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
         cmp "$helper" "$surface/skills/maw-execute-task/scripts/stage-system.py"
+        cmp "$blockfile" "$surface/skills/maw-execute-task/scripts/engineering_character.md"
+        [ "$("$py" -I "$surface/skills/maw-execute-task/scripts/stage-system.py" digest)" = "$digest" ]
         cmp "$spawn_dirs" "$surface/skills/maw-execute-task/scripts/spawn-dir.sh"
         cmp "$validator" "$surface/skills/maw-execute-task/scripts/stage-completion.sh"
         cmp "$pctx" "$surface/skills/maw-execute-task/scripts/pctx-sleep.sh"

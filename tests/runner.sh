@@ -482,14 +482,14 @@ mkdir "$test_root/install space"
         done
     done
 )
-# A Git checkout receives the private prefix only in ignored, untracked variants.
+# A Git checkout receives the prefix in native roles even when they are tracked.
 mkdir "$test_root/git-install"
 (
     cd "$test_root/git-install"
     git init -q
     sh "$repo/install.sh" --claude > "$test_root/git-install.log"
-    expect_exit 1 "$py" -I "$helper" verify-native "$digest" .claude/agents/maw-qa-low.md
-    printf '%s\n' '/.claude/agents/' > .git/info/exclude
+    "$py" -I "$helper" verify-native "$digest" .claude/agents/maw-qa-low.md
+    git add .claude/agents/maw-qa-low.md .claude/skills/maw-execute-task/scripts/stage-system.py .claude/skills/maw-execute-task/scripts/engineering_character.md
     sh "$repo/install.sh" --claude >> "$test_root/git-install.log"
     "$py" -I "$helper" verify-native "$digest" .claude/agents/maw-qa-low.md
 )

@@ -163,25 +163,8 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
   py=${MAW_PYTHON:-python}
   if [ -z "${MAW_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then py=python3; fi
   : > "$TMP/empty-prefix.md"
-  native_storage_ok=1
-  if ! command -v git >/dev/null 2>&1; then
-    native_storage_ok=0
-  elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    for agent in $AGENTS explorer; do
-      variants=$EFFORTS
-      [ "$agent" != explorer ] || variants=none
-      for eff in $variants; do
-        suffix="-$eff"
-        [ "$eff" != none ] || suffix=
-        target=".claude/agents/maw-$agent$suffix.md"
-        if git ls-files --error-unmatch -- "$target" >/dev/null 2>&1 || ! git check-ignore -q -- "$target"; then
-          native_storage_ok=0
-        fi
-      done
-    done
-  fi
-  if [ "$native_storage_ok" -ne 1 ] || [ -L .claude ] || [ -L .claude/agents ]; then
-    echo 'Native MAW stages disabled: keep generated stage agent files local and Git-ignored, then reinstall.' >&2
+  if [ -L .claude ] || [ -L .claude/agents ]; then
+    echo 'Native MAW stages disabled: .claude/agents must not be a symlink.' >&2
     native_prefix="$TMP/empty-prefix.md"
   elif ! "$py" -I "$TMP/stage-system.py" prefix "$native_prefix"; then
     echo 'Native MAW stages disabled: the installed engineering block is missing or malformed; reinstall MAW.' >&2

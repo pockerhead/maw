@@ -29,6 +29,35 @@ First run asks two things, both saved to `maw/settings.json`.
 
 (Legacy v1 settings — `agent_model`/`agent_effort` + override maps — are migrated automatically on first run, preserving behavior. Other keys: `spawn_timeout_min` — wall-clock cap per external spawn, default 30; `allow_unverified_profile` — pass unknown models through with a warning instead of rejecting, default false; `auto_invoke_guard` — per-skill map gating model-chosen invocation, e.g. `{ "maw-execute-task": true }`, values `true` (confirm first, default when absent) | `false` (unattended) | `"never"` (decline).)
 
+**Adaptive sequential routing (experimental).** Merge this key into `maw/settings.json`:
+
+```json
+{ "adaptive_sequential": true }
+```
+
+Absent or `false` keeps the original four routes; other types are invalid. This applies when a task is selected, including an old task, not just at creation. `Routing: fixed` in the task header preserves its chain; an unsafe fixed shortcut stops for a decision. A role's profile controls how it runs, not whether it is mandatory. Routing depth never changes model effort, permissions, spending or retry limits. See [usage and resume](USAGE.md#adaptive-sequential-routing).
+
+**Host engineering (experimental).** Default `orchestrator_role` is `"dispatcher"`. To let the current session take eligible author assignments, set both keys:
+
+```json
+{ "adaptive_sequential": true, "orchestrator_role": "engineer" }
+```
+
+`engineer` without adaptive routing, unknown values and non-boolean routing settings stop before setup. This uses the already running model and effort, not a model switch. Host work shares the main conversation. Applicable task profile overrides, explicit stage profiles or launchers, a non-host route, a fixed chain, isolation requirements or an unverifiable host profile keep that work delegated. Permission, transfer, budget and cost approvals still apply. See [eligibility and examples](USAGE.md#host-engineering).
+
+For example, to leave author seats eligible while explicitly configuring only the reviewer, a project can use these fields alongside its existing provider defaults:
+
+```json
+{
+  "adaptive_sequential": true,
+  "orchestrator_role": "engineer",
+  "default_provider": "host",
+  "agents": { "code-reviewer": { "effort": "high" } }
+}
+```
+
+This example assumes no task-level overrides for the authors. Merging the first two keys into a project that pins all three authors will **not** release those pins. Inspect the preflight projection before choosing whether to remove a specific override. Never replace the entire settings file or silently discard a launcher.
+
 **Local launchers (experimental).** The installed `scripts/discover-providers.py` (optional Python 3) inventories supported Bash and `.cmd` files under `~/.local/bin` without executing them. It reports declared model defaults and endpoint origins, not capabilities or uptime. `--router-log <path>` adds aggregate counts from the last 1 MiB of a router log; `--settings <path>` adds only the cache TTL and model-setting IDs. Neither is read by default and transcripts are not scanned.
 
 To try a custom route, set `agents.<name>.launcher` to an absolute, directly executable path outside the repo and explicitly set the agent's Claude-compatible model. This forces the Claude external runner on either host. Confirm the executable, destination, transfer and cost before preflight. Unknown model IDs still need `allow_unverified_profile`. Discovery is never authorization: the route must pass the same auth and isolation checks and show the actual requested backend/model in fresh probe telemetry. If any check fails, the task stays untouched; there is no silent fallback.

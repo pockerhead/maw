@@ -36,7 +36,27 @@ Priority: high
 Branch: bugfix/fix-profile-404
 ```
 
-`Type` is the semantic category (feature, bugfix, refactor, chore). `Mode` is which agents run. You can set mode explicitly with `/maw-tasks --mode deep-research` or change it in task.md before running `/maw-execute-task`.
+`Type` is the semantic category (feature, bugfix, refactor, chore). `Mode` selects the default chain. You can set mode explicitly with `/maw-tasks --mode deep-research` or change it in task.md before running `/maw-execute-task`.
+
+## Adaptive sequential routing
+
+Enable [adaptive_sequential](CONFIGURATION.md) in the target project. No new task or board migration is needed. The orchestrator rechecks one selected task before start and after each attempt. The saved mode stays intact. A header `Routing: fixed` pins the normal chain; with the setting enabled, intake records it for `--mode` or an explicit override. A pinned shortcut that conflicts with a required check stops rather than silently expanding or proceeding unsafely.
+
+- A proven local, reversible code change can use the small-fix path even on a previously filed full task. Code review and QA remain separate. Only a genuinely empty review allows skipping the initial fixer. A finding in the absence table still needs a disposition, even on PASS.
+- An uncertain cause needs premise verification and planning. An ordinary unchanged, independently verified plan can proceed from R1 using `PLAN_V2.md`. A new external reader, migration or other high-impact boundary requires both plan reviews **before** the change. Plan-only modes still stop at `PLAN_FINAL.md`.
+- `/maw-execute-task --resume TASK-003` explicitly reattaches to one paused `in_progress/` checkout. In Codex ask to run maw-execute-task with `--resume TASK-003`. Do not combine with queue or worktree flags. Stop the old run cleanly first. MAW checks ownership, actual files and evidence, not just the branch name. For example, with accepted implementation and a clean review on the same inputs, only independent QA may remain. An unknown live writer, conflicting checkout or unresolved effect blocks reattachment. Never remove a lock merely because it looks old.
+
+The lists below describe fixed runs. Adaptive runs add an orchestrator-only `route.jsonl` even with shared memory off. It records why stages ran, were reused or were omitted. Skips create no placeholder reports or metrics rows: a single plan review produces no `PLAN_FINAL.md`, and QA can receive `Fixer: not_required` instead of `FIX_SUMMARY.md`. The next assignment can change as new evidence arrives. There is no measured saving yet.
+
+### Host engineering
+
+With both [engineering settings](CONFIGURATION.md) enabled, the active session can do real work instead of spawning an author. No change to the invocation or existing task folders. The preview names the expected executor and any reason for delegation for each author stage; a pinned configuration may yield zero host assignments. The following are examples, not mandatory routes:
+
+- **Exact copy edit:** the host verifies the consumer, changes one approved literal and checks the result. A fresh code reviewer and QA still inspect the change. A rename with unknown readers is not a copy edit.
+- **Bounded defect:** independent premise check → host writes `PLAN.md` → independent plan review (second review unless the normal exemption applies) → host implements → independent code review → host handles assigned findings → fresh QA. If QA calls for an authorized repair, a fresh fixer and fresh QA take it. No self-approval.
+- **Critical change:** the host records its candidate and a check privately before seeing the independent planner's solution. Compare the two against primary evidence. Both plan reviews and separate workers remain mandatory before the relevant code can ship. A later discovery of a critical boundary also prevents host writes on resume.
+
+The host can choose a fresh worker when the context is too large; long sliced implementations remain delegated. Before a host write, the route helper checks a snapshot of the task, accepted inputs and named product paths. On drift the host must stop and reconcile. This check is not a filesystem sandbox or proof that the author found all consumers. `route.jsonl` records who did what. `metrics.md` marks host attempts separately, with unavailable usage as `n/a`. The parent transcript is never copied into the task folder.
 
 ## Commands
 
@@ -64,8 +84,9 @@ Run the pipeline:
 Flags:
 - `--worktree` — isolate the task in a git worktree (overrides saved setting for this run)
 - `--no-worktree` — work on a feature branch directly, no worktree (overrides saved setting for this run)
+- `--resume TASK-NNN` — [adaptive only](#adaptive-sequential-routing), continue a verified paused checkout without creating a branch
 
-Positional arg (task number or `TASK-NNN`): skip priority selection and run a specific task. Useful for urgent work that needs to jump the queue, or retrying a blocked task. The task must exist in `pending/` or `blocked/`.
+Positional arg (task number or `TASK-NNN`): skip priority selection and run a specific task. Useful for urgent work that needs to jump the queue, or retrying a blocked task. Without `--resume` the task must exist in `pending/` or `blocked/`.
 
 Update MAW itself:
 ```
@@ -97,7 +118,7 @@ maw/tasks/done/TASK-001/
 └── metrics.md        ← per-agent tokens / tool uses / duration + task total
 ```
 
-`metrics.md` is written by the orchestrator (not by agents — they never see it). One row per agent attempt, including retries, continuations, and re-spawns, with provider/model/effort columns; usage comes from the attempt's native subagent transcript or external CLI capture. `Fresh-in` includes newly cached tokens; `Cache-read` counts only cache hits. The local Python 3 helper returns JSON numbers or `null`, never message text. For example:
+`metrics.md` is written by the orchestrator (not by agents — they never see it). One row per attempt, including retries, continuations, and re-spawns, with provider/model/effort columns; delegated usage comes from the attempt's native subagent transcript or external CLI capture. `Fresh-in` includes newly cached tokens; `Cache-read` counts only cache hits. The local Python 3 helper returns JSON numbers or `null`, never message text. For example:
 
 ```sh
 python3 -I .claude/skills/maw-execute-task/scripts/stage-metrics.py claude-native path/to/agent-transcript.jsonl

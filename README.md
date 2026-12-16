@@ -51,7 +51,7 @@ Install flags, upgrades and Windows notes: [docs/INSTALL.md](docs/INSTALL.md). E
 
 ![MAW pipeline architecture](assets/maw_pipeline_architecture.svg)
 
-- **Fresh agents.** No conversation history crosses a stage. Evidence travels through the task folder.
+- **Fresh agents.** Delegated stages never inherit the parent conversation. Evidence travels through the task folder.
 - **Independent verification.** The artifact supplies claims; code and observed checks determine the verdict. An empty findings list can be complete.
 - **Premise challenge.** Before planning, an isolated agent checks whether the task's premise itself is wrong, and stops for a human if it is.
 - **Tasks are folders.** Status is the folder a task sits in: `pending/`, `in_progress/`, `done/` or `blocked/`. Work happens on a feature branch or a git worktree.
@@ -68,6 +68,8 @@ Not every task needs the whole pipeline.
 | `small-fix` | Implementer → Code Review → Fixer → QA | Bug fixes with a clear scope | 120–200k | $0.5–1.5 |
 | `brainstorm` | Clarifier → Premise Challenge → Planner → Plan Review ×2 | Exploring approaches before writing code | 100–180k | $0.4–1.2 |
 | `deep-research` | Premise Challenge → Planner (web search) → Plan Review ×2 | Comparing solutions, auditing approaches | 80–150k | $0.3–1 |
+
+These are the default routes. For [adaptive sequential routing](docs/USAGE.md#adaptive-sequential-routing), set `"adaptive_sequential": true` in `maw/settings.json`. MAW reassesses existing tasks too, runs one role at a time and keeps independent code review and QA. Add `"orchestrator_role": "engineer"` to let the current session plan, implement and fix eligible changes itself. The table does not estimate adaptive costs.
 
 The rule of thumb: if shipping a bug costs more than running the pipeline, use MAW. Opus costs more; Codex stages are billed by your Codex plan. Cost details: [docs/USAGE.md](docs/USAGE.md#cost).
 

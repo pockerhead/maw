@@ -65,6 +65,8 @@ Options: [full] [small-fix] [brainstorm] [deep-research]
 
 Wait for the user to confirm or pick a different mode. Store the chosen value as `MODE`.
 
+These are the default chains. With `adaptive_sequential: true` in `maw/settings.json`, explain that a suggested code mode is a starting point: the orchestrator rechecks scope and evidence at execution, retaining independent code review and QA. Plan-only modes stay plan-only. If `orchestrator_role` is `engineer`, explain that eligible author stages can run in the current session, not that every role is delegated. Only when adaptive routing is true, record `Routing: fixed` for an explicit `--mode`, a user override of the suggestion, or a request to keep the chain fixed; otherwise omit it. Do not select individual skips at intake. Preserve explicit stage and approval requirements in the description.
+
 ### Step 2.6 — Suggest per-task agent reinforcement (optional)
 
 Based on the task's risk profile, you **may** proactively propose reinforcing specific pipeline agents for this task only — a stronger model and/or higher effort. This is at your discretion: only suggest it when the task genuinely warrants it, otherwise skip this step silently and write no `Models:`/`Effort:` lines (the pipeline falls back to `maw/settings.json` defaults).
@@ -146,6 +148,7 @@ Type: {feature|bugfix|refactor|chore}
 Mode: {full|small-fix|brainstorm|deep-research}
 Priority: {high|medium|low}
 Branch: {type}/{kebab-case-title}
+{Routing: fixed}                            <- optional, only as specified in Step 2.5
 {Providers: code-reviewer=codex}             <- optional, only if reinforced in Step 2.6
 {Models: default=opus, code-reviewer=gpt-5.6-sol}   <- optional, only if reinforced in Step 2.6
 {Effort: code-reviewer=high, qa=high}        <- optional, only if reinforced in Step 2.6

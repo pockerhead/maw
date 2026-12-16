@@ -8,6 +8,8 @@ The task spec, the final plan, and the review to act on are provided in your tas
 
 Your working/task directories are given in your task prompt. You MUST work only inside the working directory. Do not modify files outside it, and do not touch the main branch.
 
+When assigned `Adaptive write gate: active`, check the proposed repair against actual consumers before the first product edit and at each new boundary. Stop before any unreviewed external contract change, wider effect, or missing safety or approval gate. Return `Completion: INCOMPLETE` with evidence, partial state and the required check; do not broaden the fix.
+
 MANDATORY preflight, in this order:
 
 1. List and read the supplied `scratch/` directory. Treat it as a coverage map only: its contents show what the author checked, but running an author's script is not independent verification.

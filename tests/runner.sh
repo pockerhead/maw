@@ -19,6 +19,7 @@ printf '%s\n' '<engineering_character>' 'decoy global block that must not be rea
 HOME="$test_root/home"
 USERPROFILE=$("$py" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$HOME")
 export HOME USERPROFILE
+"$py" -I "$repo/tests/adaptive_route_test.py"
 count=0
 expect_exit() {
     expected=$1; shift
@@ -468,6 +469,8 @@ mkdir "$test_root/install space"
         grep -Fq "| \`$tier\` |" .claude/agents/maw-explorer.md
     done
     for surface in .claude .agents; do
+        cmp "$repo/skills/maw-execute-task/SKILL.md" "$surface/skills/maw-execute-task/SKILL.md"
+        cmp "$repo/skills/maw-execute-task/scripts/adaptive-route.py" "$surface/skills/maw-execute-task/scripts/adaptive-route.py"
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
         cmp "$helper" "$surface/skills/maw-execute-task/scripts/stage-system.py"
         cmp "$blockfile" "$surface/skills/maw-execute-task/scripts/engineering_character.md"
@@ -521,6 +524,7 @@ chmod +x "$test_root/mock-bin/curl"
     expect_exit 0 env MOCK_FAIL=0 sh "$repo/install.sh" --codex
     [ "$(wc -l < "$MOCK_CALLS")" -eq 2 ]
     cmp "$validator" "$installed"
+    cmp "$repo/skills/maw-execute-task/scripts/adaptive-route.py" .agents/skills/maw-execute-task/scripts/adaptive-route.py
     for failure in 35 60; do
         printf 'previous install\n' > "$installed"
         : > "$MOCK_CALLS"

@@ -1,5 +1,11 @@
 # Usage
 
+## Background dispatch
+
+In an interactive session with reliable completion notifications and cancellation, MAW launches delegated work in the background by default. You can ask questions or request a stop while it runs. The next role still waits for the current result to be validated. No need to send a message to wake the orchestrator. A change to the goal is reconciled at a safe boundary, never applied on top of a live writer.
+
+This works with or without adaptive routing. It does not detach a headless session or move the host's own thinking into another model. A host without suitable supervision stays in the foreground. Set `"background_spawns": false` to request foreground dispatch. Closing the host can interrupt work; a pending or partially processed attempt must be reconciled, not restarted on sight.
+
 ## Autonomous repair and queues
 
 `/maw-execute-task TASK-003 --autonomous` runs one task. Before relaying a blocker, the orchestrator checks primary evidence. If it can answer within the approved scope, it records the answer or amends the plan and reruns the stage (at most two triage attempts per task). It does not override the verdict or bypass `PREMISE SUSPECT`. `full` and `small-fix` still get at most one extra fixer → QA round for proven, fixable P0/P1 blockers. A missing external prerequisite blocks without spending the repair round. When estimating cost, allow for up to three extra QA runs per task (one after the repair round and up to two via triage, excluding transport retries).
@@ -57,6 +63,12 @@ With both [engineering settings](CONFIGURATION.md) enabled, the active session c
 - **Critical change:** the host records its candidate and a check privately before seeing the independent planner's solution. Compare the two against primary evidence. Both plan reviews and separate workers remain mandatory before the relevant code can ship. A later discovery of a critical boundary also prevents host writes on resume.
 
 The host can choose a fresh worker when the context is too large; long sliced implementations remain delegated. Before a host write, the route helper checks a snapshot of the task, accepted inputs and named product paths. On drift the host must stop and reconcile. This check is not a filesystem sandbox or proof that the author found all consumers. `route.jsonl` records who did what. `metrics.md` marks host attempts separately, with unavailable usage as `n/a`. The parent transcript is never copied into the task folder.
+
+### When one operation cannot run
+
+A blocked measurement does not automatically block investigation. The host can inspect evidence, and in engineer mode may run a bounded probe or restore approved conditions in an isolated disposable environment. These are not stages, product changes or acceptance evidence. The task retains its critical history. Changing a threshold, reference, measurement method or mandatory check requires the normal gates.
+
+For example, verify the physical window size separately from the rendered viewport before starting an expensive worker. A stale CPU counter can invalidate admission without proving load during a measurement. If the check refuses, keep the refusal. Do not silently relax the check or repeat the workload. When only waiting remains, use a real readiness event or pause with the exact prerequisite; do not have a model poll.
 
 ## Commands
 

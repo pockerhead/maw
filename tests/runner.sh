@@ -20,6 +20,8 @@ HOME="$test_root/home"
 USERPROFILE=$("$py" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$HOME")
 export HOME USERPROFILE
 "$py" -I "$repo/tests/adaptive_route_test.py"
+"$py" -I "$repo/tests/spawn_ticket_test.py"
+ticket() { "$py" -I "$repo/skills/maw-execute-task/scripts/spawn-ticket.py" "$test_root" TASK-123 "$@"; }
 count=0
 expect_exit() {
     expected=$1; shift
@@ -44,6 +46,7 @@ spawn_dirs="$repo/skills/maw-execute-task/scripts/spawn-dir.sh"
     touch -t 200001010000 "$TMPDIR/maw-spawn-legacy"
     b=$(sh "$spawn_dirs" open); live=$(sh "$spawn_dirs" new "$b")
     printf test > "$live/prompt.md"
+    owner=$(ticket open)
     transport "$work" "$live" events.jsonl - -- sh -c '
         printf "%s\n" first
         : > "$1/ready"
@@ -57,6 +60,8 @@ spawn_dirs="$repo/skills/maw-execute-task/scripts/spawn-dir.sh"
     n=0; until [ -f "$test_root/ready" ]; do
         n=$((n+1)); [ "$n" -lt 30 ] || exit 20; sleep 1
     done
+    [ "$(ticket status)" = pending ]
+    expect_exit 1 ticket open
     touch -t 200001010000 "$b" "$live"
     a=$(sh "$spawn_dirs" open); own=$(sh "$spawn_dirs" new "$a")
     [ "$a" != "$b" ]
@@ -73,12 +78,16 @@ spawn_dirs="$repo/skills/maw-execute-task/scripts/spawn-dir.sh"
     [ "$(cat "$live/events.jsonl")" = first ]
     : > "$test_root/release"; wait "$child"
     trap - EXIT
+    ticket claim "$owner"
+    expect_exit 1 ticket claim "$owner"
     printf '%s\n' first last > "$test_root/b-expected"
     cmp "$test_root/b-expected" "$live/events.jsonl"
     [ -s "$live/runner/finished" ]
     mv "$live/events.jsonl" "$test_root/b-harvest"
     sh "$spawn_dirs" release "$b" "$live"
     sh "$spawn_dirs" close "$b"
+    ticket release "$owner"
+    [ "$(ticket status)" = idle ]
     [ -d "$TMPDIR/maw-spawn-legacy" ]
 )
 count=$((count + 1))
@@ -471,6 +480,7 @@ mkdir "$test_root/install space"
     for surface in .claude .agents; do
         cmp "$repo/skills/maw-execute-task/SKILL.md" "$surface/skills/maw-execute-task/SKILL.md"
         cmp "$repo/skills/maw-execute-task/scripts/adaptive-route.py" "$surface/skills/maw-execute-task/scripts/adaptive-route.py"
+        cmp "$repo/skills/maw-execute-task/scripts/spawn-ticket.py" "$surface/skills/maw-execute-task/scripts/spawn-ticket.py"
         cmp "$runner" "$surface/skills/maw-execute-task/scripts/runner.sh"
         cmp "$helper" "$surface/skills/maw-execute-task/scripts/stage-system.py"
         cmp "$blockfile" "$surface/skills/maw-execute-task/scripts/engineering_character.md"
@@ -525,6 +535,7 @@ chmod +x "$test_root/mock-bin/curl"
     [ "$(wc -l < "$MOCK_CALLS")" -eq 2 ]
     cmp "$validator" "$installed"
     cmp "$repo/skills/maw-execute-task/scripts/adaptive-route.py" .agents/skills/maw-execute-task/scripts/adaptive-route.py
+    cmp "$repo/skills/maw-execute-task/scripts/spawn-ticket.py" .agents/skills/maw-execute-task/scripts/spawn-ticket.py
     for failure in 35 60; do
         printf 'previous install\n' > "$installed"
         : > "$MOCK_CALLS"

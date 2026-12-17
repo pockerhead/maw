@@ -201,6 +201,86 @@ class AdaptiveRoute(unittest.TestCase):
         self.assertEqual(self.run_route(*args, 'fixer', '--qa-repair')['next'], 'qa')
         self.run_route('full', 'local', '--engineer', '--qa-repair', refused=True)
 
+    def test_diagnostics_do_not_advance_or_lower_critical_stage(self):
+        args = ['full', 'local', '--critical-history', '--engineer', '--worker-only', 'implementer',
+                '--accepted', *PLAN]
+        baseline = self.run_route(*args)
+        for action in ('inspect', 'probe', 'restore'):
+            decision = self.run_route(*args, '--operation', action)
+            self.assertEqual((decision['next'], decision['executor']), (action, 'host'))
+            self.assertEqual(decision['pending'], 'implementer')
+            self.assertEqual(decision['risk'], 'critical')
+            self.assertIs(decision['product_write'], False)
+            self.assertEqual(decision['stages'], baseline['stages'])
+        self.assertEqual(self.run_route(*args), baseline)
+        self.assertEqual(baseline['executor'], 'worker')
+        before_review = self.run_route('full', 'critical', '--accepted', *R1, '--operation', 'inspect')
+        self.assertEqual(before_review['pending'], 'plan-reviewer-2')
+
+    def test_diagnostics_cannot_issue_writes_or_bypass_gates(self):
+        for flags in [['--operation', 'change-oracle'], ['--operation', 'probe'],
+                      ['--engineer', '--operation', 'inspect', '--host-stage', 'planner'],
+                      ['--engineer', '--operation', 'probe', '--write-basis', 'literal'],
+                      ['--engineer', '--operation', 'restore', '--fixed'],
+                      ['--engineer', '--operation', 'restore', '--operation', 'inspect'],
+                      ['--operation', 'inspect', '--accepted', *PLAN, *CODE, 'fixer', 'qa']]:
+            self.run_route('full', 'critical', *flags, refused=True)
+        self.run_route('brainstorm', 'local', '--engineer', '--operation', 'probe', refused=True)
+        self.run_route('full', 'critical', '--engineer', '--accepted', *PLAN, *CODE,
+                       '--qa-repair', '--operation', 'restore', refused=True)
+
+    def test_worker_profile_is_not_a_host_pin(self):
+        path = self.root / 'settings.json'
+        profile = {'provider': 'claude', 'model': 'sonnet', 'effort': 'high', 'launcher': str(self.root / 'approved')}
+        settings = {'adaptive_sequential': True, 'orchestrator_role': 'engineer',
+                    'worker_fallback': {'planner': profile}}
+        path.write_text(json.dumps(settings), encoding='utf8')
+        args = ['full', 'bounded', '--engineer', '--settings', str(path), '--accepted', 'premise-challenge']
+        host = self.run_route(*args, '--host-stage', 'planner')
+        self.assertEqual(host['executor'], 'host')
+        self.assertNotIn('worker_profile', host)
+        worker = self.run_route(*args, '--worker-only', 'planner')
+        self.assertEqual(worker['executor'], 'worker')
+        self.assertEqual(worker['worker_profile'], 'worker_fallback.planner')
+        self.run_route(*args, '--worker-only', 'planner', '--host-stage', 'planner', refused=True)
+        settings['agents'] = {'planner': profile}
+        path.write_text(json.dumps(settings), encoding='utf8')
+        self.run_route(*args, refused=True)
+        del settings['worker_fallback']
+        path.write_text(json.dumps(settings), encoding='utf8')
+        self.run_route(*args, '--host-stage', 'planner', refused=True)
+
+    def test_worker_settings_are_not_selected_by_worktree_cwd(self):
+        local = self.root / 'maw/settings.json'
+        original = self.root / 'main/maw/settings.json'
+        original.parent.mkdir(parents=True)
+        settings = {'adaptive_sequential': True, 'orchestrator_role': 'engineer'}
+        local.write_text(json.dumps(dict(settings, agents={'planner': {'effort': 'high'}})), encoding='utf8')
+        original.write_text(json.dumps(dict(settings, agents={'planner': {}})), encoding='utf8')
+        args = ['full', 'bounded', '--engineer', '--accepted', 'premise-challenge', '--settings']
+        with self.subTest(path='relative'):
+            self.run_route(*args, 'maw/settings.json', refused=True)
+        with self.subTest(path='original'):
+            host = self.run_route(*args, str(original), '--host-stage', 'planner')
+            self.assertEqual(host['executor'], 'host')
+        self.run_route(*args, str(local), '--host-stage', 'planner', refused=True)
+        self.run_route(*args, str(original), '--settings', str(local), refused=True)
+
+    def test_invalid_fallback_rejected_before_author_selection(self):
+        path = self.root / 'settings.json'
+        profile = {'provider': 'claude', 'model': 'sonnet', 'effort': 'high'}
+        args = ['full', 'bounded', '--engineer', '--settings', str(path)]
+        for value in [None, {'qa': profile}, {'planner': {'provider': 'claude'}},
+                      {'planner': dict(profile, launcher='relative')},
+                      {'planner': dict(profile, provider='codex', launcher='/opt/tool')},
+                      {'planner': dict(profile, model='')}, {'planner': dict(profile, unknown=True)}]:
+            with self.subTest(value=value):
+                path.write_text(json.dumps({'adaptive_sequential': True, 'orchestrator_role': 'engineer',
+                                            'worker_fallback': value}), encoding='utf8')
+                self.run_route(*args, refused=True)
+        path.write_text(json.dumps({'worker_fallback': {'planner': profile}}), encoding='utf8')
+        self.run_route(*args, refused=True)
+
     def test_inconsistent_resume_or_unknown_inputs_fail_closed(self):
         for args in [['bad', 'local'], ['full', 'unknown'], ['full', 'local', '--clean-review'],
                      ['full', 'critical', '--accepted', *R1, *CODE],

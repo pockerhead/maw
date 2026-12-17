@@ -56,6 +56,8 @@ Install flags, upgrades and Windows notes: [docs/INSTALL.md](docs/INSTALL.md). E
 - **Premise challenge.** Before planning, an isolated agent checks whether the task's premise itself is wrong, and stops for a human if it is.
 - **Tasks are folders.** Status is the folder a task sits in: `pending/`, `in_progress/`, `done/` or `blocked/`. Work happens on a feature branch or a git worktree.
 
+In a supported interactive session, [background dispatch](docs/USAGE.md#background-dispatch) keeps the chat available while one worker runs. Headless execution stays synchronous.
+
 Design details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Modes

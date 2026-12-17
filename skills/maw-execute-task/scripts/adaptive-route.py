@@ -8,6 +8,7 @@ import sys
 
 PLAN = ('clarifier', 'premise-challenge', 'planner', 'plan-reviewer-1', 'plan-reviewer-2')
 CODE = ('implementer', 'code-reviewer', 'fixer', 'qa')
+AUTHORS = ('planner', 'implementer', 'fixer')
 
 
 def unique_fields(pairs):
@@ -15,6 +16,32 @@ def unique_fields(pairs):
     if len(fields) != len(pairs):
         raise ValueError('duplicate snapshot field')
     return fields
+
+
+def worker_profiles(path, engineer):
+    # Only distinguish pins from delegation defaults. Step 0.6 still resolves
+    # task overrides, clamps the effective profile and verifies the launcher.
+    data = json.loads(path.read_text(encoding='utf-8-sig'), object_pairs_hook=unique_fields)
+    if not isinstance(data, dict) or data.get('adaptive_sequential') is not True:
+        raise ValueError('adaptive routing is not enabled')
+    if data.get('orchestrator_role', 'dispatcher') != ('engineer' if engineer else 'dispatcher'):
+        raise ValueError('orchestrator role mismatch')
+    agents = data.get('agents', {})
+    fallback = data.get('worker_fallback', {})
+    if not isinstance(agents, dict) or not isinstance(fallback, dict) or (fallback and not engineer):
+        raise ValueError('invalid worker configuration')
+    required = {'provider', 'model', 'effort'}
+    for stem, profile in fallback.items():
+        if stem not in AUTHORS or stem in agents:
+            raise ValueError('expected an unpinned author role')
+        if (not isinstance(profile, dict) or not required.issubset(profile)
+                or set(profile) - required - {'launcher'}
+                or not all(isinstance(v, str) and v.strip() for v in profile.values())
+                or profile['provider'] not in ('claude', 'codex')):
+            raise ValueError('invalid worker profile: ' + stem)
+        if 'launcher' in profile and (profile['provider'] != 'claude' or not Path(profile['launcher']).is_absolute()):
+            raise ValueError('worker launcher requires claude and an absolute path')
+    return agents, fallback
 
 
 def verify_file(path, expected, allow_new=False):
@@ -71,15 +98,25 @@ def main():
     p.add_argument('--clean-plan', action='store_true')
     p.add_argument('--clean-review', action='store_true')
     p.add_argument('--engineer', action='store_true')
-    authors = ('planner', 'implementer', 'fixer')
-    p.add_argument('--worker-only', action='append', choices=authors, default=[])
-    p.add_argument('--host-stage', action='append', choices=authors, default=[])
+    p.add_argument('--settings', type=Path, action='append')
+    p.add_argument('--worker-only', action='append', choices=AUTHORS, default=[])
+    p.add_argument('--host-stage', action='append', choices=AUTHORS, default=[])
     p.add_argument('--write-basis', action='append', choices=('literal', 'reviewed'), default=[])
     p.add_argument('--host-planned', action='store_true')
     p.add_argument('--critical-history', action='store_true')
     p.add_argument('--qa-repair', action='store_true')
+    p.add_argument('--operation', action='append', choices=('inspect', 'probe', 'restore'))
     args = p.parse_args()
 
+    fallback = {}
+    if args.settings:
+        if len(args.settings) != 1 or not args.settings[0].is_absolute():
+            p.error('supply exactly one absolute settings path')
+        try:
+            agents, fallback = worker_profiles(args.settings[0], args.engineer)
+        except (OSError, ValueError) as error:
+            p.error(str(error))
+        args.worker_only.extend(stem for stem, profile in agents.items() if profile != {})
     mode = args.mode
     risk = 'critical' if args.critical_history else args.risk
     plan_only = mode in ('brainstorm', 'deep-research')
@@ -124,6 +161,15 @@ def main():
         p.error('checkpoints do not form a valid prefix; reconcile dependencies before dispatch')
     remaining = stages[len(args.accepted):]
     next_stage = remaining[0] if remaining else 'wrap-up'
+    if args.operation:
+        if len(args.operation) != 1 or args.host_stage or args.write_basis or not remaining:
+            p.error('diagnostics must be a single non-stage operation with work pending')
+        operation = args.operation[0]
+        if operation != 'inspect' and (not args.engineer or plan_only or args.fixed or args.qa_repair):
+            p.error('only inspection is available on this route')
+        print(json.dumps({'mode': mode, 'next': operation, 'executor': 'host', 'pending': next_stage,
+                          'stages': stages, 'risk': risk, 'product_write': False}))
+        return
     executor = 'worker' if remaining else 'wrap-up'
     if args.host_stage:
         if (not args.engineer or plan_only or args.fixed or risk == 'critical'
@@ -142,7 +188,10 @@ def main():
         executor = 'host'
     if args.write_basis and (not args.host_stage or next_stage not in ('implementer', 'fixer')):
         p.error('write basis applies only to a host writer')
-    print(json.dumps({'mode': mode, 'next': next_stage, 'stages': stages, 'executor': executor}))
+    decision = {'mode': mode, 'next': next_stage, 'stages': stages, 'executor': executor}
+    if executor == 'worker' and next_stage in fallback:
+        decision['worker_profile'] = 'worker_fallback.' + next_stage
+    print(json.dumps(decision))
 
 
 if __name__ == '__main__':

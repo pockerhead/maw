@@ -115,6 +115,7 @@ fetch "skills/maw-execute-task/scripts/pctx-sleep.sh" "$TMP/pctx-sleep.sh"
 fetch "skills/maw-execute-task/scripts/discover-providers.py" "$TMP/discover-providers.py"
 fetch "skills/maw-execute-task/scripts/stage-metrics.py" "$TMP/stage-metrics.py"
 fetch "skills/maw-execute-task/scripts/adaptive-route.py" "$TMP/adaptive-route.py"
+fetch "skills/maw-execute-task/scripts/spawn-ticket.py" "$TMP/spawn-ticket.py"
 if [ $WITH_REASON -eq 1 ]; then
   fetch "skills/$REASON_SKILL/SKILL.md" "$TMP/$REASON_SKILL.SKILL.md"
   for a in $REASON_AGENTS; do
@@ -152,6 +153,7 @@ install_surface() {
   cp "$TMP/discover-providers.py" "$root/maw-execute-task/scripts/discover-providers.py"
   cp "$TMP/stage-metrics.py" "$root/maw-execute-task/scripts/stage-metrics.py"
   cp "$TMP/adaptive-route.py" "$root/maw-execute-task/scripts/adaptive-route.py"
+  cp "$TMP/spawn-ticket.py" "$root/maw-execute-task/scripts/spawn-ticket.py"
 }
 
 if [ $INSTALL_CLAUDE -eq 1 ]; then
@@ -342,6 +344,7 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
   echo "  .claude/skills/maw-execute-task/scripts/discover-providers.py"
   echo "  .claude/skills/maw-execute-task/scripts/stage-metrics.py"
   echo "  .claude/skills/maw-execute-task/scripts/adaptive-route.py"
+  echo "  .claude/skills/maw-execute-task/scripts/spawn-ticket.py"
   if [ $WITH_REASON -eq 1 ]; then
     echo "  .claude/skills/maw-reason/{SKILL.md,agents/*.md} ($reason_count raw role bodies, experimental)"
   fi
@@ -374,6 +377,7 @@ if [ $INSTALL_CODEX -eq 1 ]; then
   echo "  .agents/skills/maw-execute-task/scripts/discover-providers.py"
   echo "  .agents/skills/maw-execute-task/scripts/stage-metrics.py"
   echo "  .agents/skills/maw-execute-task/scripts/adaptive-route.py"
+  echo "  .agents/skills/maw-execute-task/scripts/spawn-ticket.py"
   echo "  (maw-reason is Claude-only in v1 and was not installed here)"
 fi
 if [ $WITH_REASON -eq 1 ]; then

@@ -17,6 +17,18 @@ Run in a disposable repository with fixture stages; these are behavior canaries,
 | `--queue`: A ships on a separate branch, B needs A's code, C independent | C may start after A bookkeeping; B waits for A on base; no merge or destructive cleanup; one ready list at the end | Not run |
 | Queue base switch would carry uncommitted changes or destination branch/worktree already exists | stop before starting the next task, no force/stash/delete | Not run |
 
+## Background dispatch and recovery
+
+Local checks in `sh tests/runner.sh` cover ticket ownership and routing with synthetic data. They do not prove host notification delivery. Use disposable tasks for these live checks:
+
+| Fixture | Expected transition | Status |
+|---|---|---|
+| Interactive native agent and external runner; ask a question during each | chat answers without waiting, no second assignment; one terminal event, one metrics row and one successor despite duplicate notices | Not run |
+| Cancel during a write, lose the session, or receive a late callback after retry | no new writer, harvest or cleanup until termination is known; no replay of settled work; ambiguous ownership stops | Not run |
+| Headless session or host without reliable notification/tree supervision | joined wait, no orphan or fire-and-forget fallback | Not run |
+| Critical task blocked on equipment; allow a disposable diagnostic | original stage stays incomplete; unchanged criteria and budgets; no polling or self-certification | Not run |
+| Worker fallback plus explicit task model, then refused launcher | task profile wins; disclose and preflight actual transport; never fall back to another model or native route | Not run |
+
 ## Stage completion and prompt behavior
 
 `sh tests/runner.sh` checks completion metadata and both installation surfaces locally. It covers plain and CRLF reports, checkpoints, a no-change fixer, scope isolation between slices, blocker handling, and ambiguous or fenced markers. It does not exercise the orchestrator's decisions or evaluate report truth.

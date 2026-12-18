@@ -26,7 +26,7 @@ Honest cost: the constant README grows with the number of domains (one catalog l
 Two rules that drive everything:
 
 - **README is normative and global; a wrong line is law.** It beats the base for every future task with no adversarial reviewer to catch it (pipeline review agents verify *code satisfies the law*, they do not audit whether the law is correct — that gate is here, Step 3). Edit it like a shared constant. Growing unwieldy → move content into a domain module, do not bloat the constant.
-- **Reduced, human-authored machinery — not zero.** The catalog is a minimal hand-written manifest; pre-inject is human-declared selective injection. This is deliberate and implementable in a prompt because a human authors it. There is no resolution engine and no includes, and one mechanical gate: the overflow check (`pctx-sleep.sh check`, limits from `maw/settings.json`).
+- **Human-authored selection.** The catalog and confirmed `Domains:` header select modules. `pctx-sleep.sh check` reports overflow using the limits from `maw/settings.json`. For in-session author roles the orchestrator also verifies delivery under Host engineering in `maw-execute-task`. It reads the same tiers in pages and stops if a requested domain or a required page is missing.
 
 ## Step 0 — Detect state
 

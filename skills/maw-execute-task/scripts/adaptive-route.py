@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 PLAN = ('clarifier', 'premise-challenge', 'planner', 'plan-reviewer-1', 'plan-reviewer-2')
@@ -57,13 +58,47 @@ def verify_file(path, expected, allow_new=False):
         raise ValueError('write snapshot changed: ' + path.name)
 
 
-def verify_snapshot(basis, stage, accepted):
+def verify_host(stage, context_id, basis, accepted):
     snapshot = json.load(sys.stdin.buffer, object_pairs_hook=unique_fields)
-    if not isinstance(snapshot, dict) or set(snapshot) != {'task', 'inputs', 'targets'}:
-        raise ValueError('expected task, inputs and targets')
-    task, inputs, targets = snapshot['task'], snapshot['inputs'], snapshot['targets']
+    fields = {'task', 'context'}
+    if stage != 'planner':
+        fields.update(('inputs', 'targets'))
+    if not isinstance(snapshot, dict) or set(snapshot) != fields:
+        raise ValueError('expected ' + ', '.join(sorted(fields)))
+    task = snapshot['task']
     if not isinstance(task, str) or not re.fullmatch('TASK-[0-9]{3,}', task):
         raise ValueError('invalid task ID')
+    context = snapshot['context']
+    if (not isinstance(context, dict) or set(context) - {'system_sha256', 'extra_domains', 'pages'}
+            or not isinstance(context.get('system_sha256'), str)
+            or not re.fullmatch('[a-f0-9]{64}', context['system_sha256'])
+            or not isinstance(context.get('pages'), list)):
+        raise ValueError('expected a pinned system digest and host context pages')
+    domains = context.get('extra_domains', [])
+    if not isinstance(domains, list) or not all(isinstance(d, str) for d in domains):
+        raise ValueError('expected a list of additional domain names')
+    if stage != 'planner':
+        verify_snapshot(snapshot, basis, stage, accepted)
+
+    helper = Path(__file__).resolve().with_name('stage-system.py')
+    result = subprocess.run(
+        [sys.executable, '-I', str(helper), 'verify-host', context['system_sha256'], task,
+         stage, context_id, *('--domain=' + d for d in domains)],
+        input=json.dumps(context['pages']).encode(), capture_output=True)
+    if result.returncode:
+        raise ValueError(result.stderr.decode('utf-8', 'replace').strip())
+    summary = json.loads(result.stdout)
+    if (not isinstance(summary, dict) or set(summary) != {'sha256', 'pages', 'sources'}
+            or summary['pages'] != len(context['pages']) or not summary['pages']
+            or not isinstance(summary['sha256'], str) or not re.fullmatch('[a-f0-9]{64}', summary['sha256'])
+            or not isinstance(summary['sources'], list)
+            or summary['sources'][:2] != ['scripts/engineering_character.md', f'agents/{stage}.md']):
+        raise ValueError('invalid host context verification result')
+    return summary
+
+
+def verify_snapshot(snapshot, basis, stage, accepted):
+    task, inputs, targets = snapshot['task'], snapshot['inputs'], snapshot['targets']
     required = {'task.md'}
     if basis == 'reviewed':
         required.update(('TASK_FINAL.md', 'PLAN_FINAL.md' if 'plan-reviewer-2' in accepted else 'PLAN_V2.md'))
@@ -102,12 +137,15 @@ def main():
     p.add_argument('--worker-only', action='append', choices=AUTHORS, default=[])
     p.add_argument('--host-stage', action='append', choices=AUTHORS, default=[])
     p.add_argument('--write-basis', action='append', choices=('literal', 'reviewed'), default=[])
+    p.add_argument('--context-id', action='append', default=[])
     p.add_argument('--host-planned', action='store_true')
     p.add_argument('--critical-history', action='store_true')
     p.add_argument('--qa-repair', action='store_true')
     p.add_argument('--operation', action='append', choices=('inspect', 'probe', 'restore'))
     args = p.parse_args()
 
+    if len(args.context_id) != int(bool(args.host_stage)):
+        p.error('supply exactly one --context-id for a host assignment only')
     fallback = {}
     if args.settings:
         if len(args.settings) != 1 or not args.settings[0].is_absolute():
@@ -177,18 +215,21 @@ def main():
             p.error('this route requires a fresh worker')
         if args.host_stage != [next_stage]:
             p.error('exactly one host assignment must match the next stage')
+        basis = None
         if next_stage in ('implementer', 'fixer'):
             basis = 'literal' if mode == 'small-fix' else 'reviewed'
             if args.write_basis != [basis]:
                 p.error('host writing requires the matching write basis: ' + basis)
-            try:
-                verify_snapshot(basis, next_stage, args.accepted)
-            except (OSError, ValueError, RuntimeError) as error:
-                p.error('invalid write snapshot: ' + str(error))
+        try:
+            context = verify_host(next_stage, args.context_id[0], basis, args.accepted)
+        except (OSError, ValueError, RuntimeError) as error:
+            p.error('invalid host assignment: ' + str(error))
         executor = 'host'
     if args.write_basis and (not args.host_stage or next_stage not in ('implementer', 'fixer')):
         p.error('write basis applies only to a host writer')
     decision = {'mode': mode, 'next': next_stage, 'stages': stages, 'executor': executor}
+    if executor == 'host':
+        decision['context'] = context
     if executor == 'worker' and next_stage in fallback:
         decision['worker_profile'] = 'worker_fallback.' + next_stage
     print(json.dumps(decision))

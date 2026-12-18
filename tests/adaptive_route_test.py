@@ -1,6 +1,8 @@
 """Offline routing fixtures: only checkpoints already validated by the host."""
 import hashlib
 import json
+import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -8,6 +10,8 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'skills/maw-execute-task/scripts/adaptive-route.py'
+HELPER = SCRIPT.with_name('stage-system.py')
+CONTEXT_ID = 'a' * 32
 R1 = ['premise-challenge', 'planner', 'plan-reviewer-1']
 PLAN = R1 + ['plan-reviewer-2']
 CODE = ['implementer', 'code-reviewer']
@@ -27,7 +31,51 @@ class AdaptiveRoute(unittest.TestCase):
         (self.root / 'file with spaces').write_bytes(b'old')
         self.targets = {'file with spaces': hashlib.sha256(b'old').hexdigest()}
 
-    def run_route(self, *args, refused=False, snapshot=None):
+        self.contexts = {}
+        self.system_sha = subprocess.check_output(
+            [sys.executable, '-I', str(HELPER), 'digest'], text=True).strip()
+
+    def read_context(self, role, *, extra=(), nonce=CONTEXT_ID, task='TASK-007',
+                     root=None, helper=HELPER, sha=None):
+        sha = sha or self.system_sha
+        args = [sys.executable, '-I', str(helper), 'host-page', sha, task, role, nonce]
+        for domain in extra:
+            args += ['--domain', domain]
+        pages, text = [], {}
+        while True:
+            page = len(pages) + 1
+            r = subprocess.run([*args, str(page)], cwd=root or self.root, capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertLessEqual(len(r.stdout), 8192)
+            result = r.stdout.decode('utf-8')
+            match = re.fullmatch(
+                r'MAW BEGIN (\d+)/(\d+) ([0-9a-f]{4}) (.+?)\n(.*?)\n'
+                r'MAW MID ([0-9a-f]{4})\n(.*?)\nMAW END ([0-9a-f]{4})\n', result, re.S)
+            self.assertIsNotNone(match, result[:90])
+            index, total, start, source, first, middle, last, end = match.groups()
+            self.assertEqual(int(index), page)
+            self.assertLessEqual(page, int(total))
+            pages.append(start + middle + end)
+            text[source] = text.get(source, '') + first + last
+            if page == int(total):
+                break
+        return {'system_sha256': sha, 'extra_domains': list(extra), 'pages': pages}, text
+
+    def snapshot_for(self, role, context):
+        snapshot = {'task': 'TASK-007', 'context': context}
+        if role != 'planner':
+            snapshot.update(inputs=self.inputs, targets=self.targets)
+        return snapshot
+
+    def run_route(self, *args, refused=False, snapshot=None, context_id=CONTEXT_ID):
+        if '--host-stage' in args:
+            role = args[args.index('--host-stage') + 1]
+            if context_id:
+                args = (*args, '--context-id', context_id)
+            if snapshot is None and role in ('planner', 'implementer', 'fixer'):
+                if role not in self.contexts:
+                    self.contexts[role] = self.read_context(role)[0]
+                snapshot = self.snapshot_for(role, self.contexts[role])
         if snapshot is None:
             snapshot = {'task': 'TASK-007', 'inputs': self.inputs, 'targets': self.targets}
         result = subprocess.run([sys.executable, '-I', str(SCRIPT), *args], cwd=self.root,
@@ -39,6 +87,174 @@ class AdaptiveRoute(unittest.TestCase):
             return
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def test_host_admission_requires_context_even_without_an_overlay(self):
+        for role, prefix in [('planner', PLAN[:1]), ('implementer', PLAN), ('fixer', PLAN + CODE)]:
+            args = ['full', 'bounded', '--engineer', '--accepted', *prefix, '--host-stage', role]
+            if role != 'planner':
+                args += ['--write-basis', 'reviewed']
+            raw = {'task': 'TASK-007', 'inputs': self.inputs, 'targets': self.targets}
+            with self.subTest(role=role):
+                self.run_route(*args, snapshot=raw, refused=True)
+
+    def create_overlay(self):
+        self.overlay = self.root / 'maw/project-context'
+        for name in ('domains', 'agents', 'archive'):
+            (self.overlay / name).mkdir(parents=True)
+        for name in ['README.md', 'domains/core.md', 'domains/render-gpu.md', 'domains/extra.md',
+                     'agents/planner.md', 'agents/implementer.md', 'agents/fixer.md', 'archive/core.md']:
+            (self.overlay / name).write_text(name + ' {PCTX}', encoding='utf-8')
+        self.spec('# TASK-007\nDomains: core, render-gpu\n\n## Description\nDomains: ignored\n')
+
+    def spec(self, value):
+        data = value.encode('utf-8')
+        (self.task / 'task.md').write_bytes(data)
+        self.inputs['task.md'] = hashlib.sha256(data).hexdigest()
+
+    def test_paged_context_is_complete_ordered_and_stage_specific(self):
+        self.create_overlay()
+        long_line = '🙂Ж' * 2500
+        data = 'head\r\n' + long_line + '\r\n' + 'last {PCTX}\r\n'
+        (self.overlay / 'domains/core.md').write_bytes(data.encode('utf-8'))
+        for role in ('planner', 'implementer', 'fixer'):
+            context, files = self.read_context(role)
+            self.assertEqual(list(files), ['scripts/engineering_character.md', f'agents/{role}.md',
+                                          'maw/project-context/README.md', 'maw/project-context/domains/core.md',
+                                          'maw/project-context/domains/render-gpu.md',
+                                          f'maw/project-context/agents/{role}.md'])
+            self.assertEqual(files['maw/project-context/domains/core.md'],
+                             data.replace('\r\n', '\n').replace('{PCTX}', self.overlay.resolve().as_posix()))
+            self.assertEqual(files[f'agents/{role}.md'],
+                             (SCRIPT.parent.parent / 'agents' / (role + '.md')).read_text(encoding='utf-8'))
+            self.assertEqual(hashlib.sha256(files['scripts/engineering_character.md'].encode()).hexdigest(),
+                             self.system_sha)
+            self.assertGreater(len(context['pages']), len(files))
+
+    def test_incomplete_or_replayed_pages_never_admit_a_writer(self):
+        self.create_overlay()
+        role = 'implementer'
+        args = ['full', 'bounded', '--accepted', *PLAN, '--engineer', '--host-stage', role,
+                '--write-basis', 'reviewed']
+        context, _ = self.read_context(role)
+        snapshot = self.snapshot_for(role, context)
+        admitted = self.run_route(*args, snapshot=snapshot)
+        self.assertEqual(admitted['executor'], 'host')
+        pages = context['pages']
+        self.assertEqual(admitted['context']['pages'], len(pages))
+        self.assertEqual(len(admitted['context']['sha256']), 64)
+        self.assertNotIn(pages[0], json.dumps(admitted))
+        missing_middle = pages[0][:4] + pages[0][8:]
+        for bad in ([], pages[:-1], [missing_middle, *pages[1:]], [pages[1], *pages[1:]],
+                    pages[::-1], pages + [pages[-1]], [self.system_sha], 'not a list'):
+            with self.subTest(pages=str(bad)[:36]):
+                self.run_route(*args, snapshot=self.snapshot_for(role, dict(context, pages=bad)), refused=True)
+        for bad_id in (None, 'b' * 32):
+            self.run_route(*args, snapshot=snapshot, context_id=bad_id, refused=True)
+        self.run_route(*args, snapshot=self.snapshot_for(role, self.read_context('planner')[0]), refused=True)
+        self.run_route(*args, snapshot=self.snapshot_for(role, dict(context, system_sha256='0'*64)), refused=True)
+        self.run_route(*args, snapshot=dict(snapshot, context={}), refused=True)
+        self.run_route(*args, snapshot=dict(snapshot, context=dict(context, unexpected=True)), refused=True)
+        self.run_route(*args, '--context-id', CONTEXT_ID, snapshot=snapshot, refused=True)
+        self.run_route('full', 'local', '--context-id', CONTEXT_ID, refused=True)
+
+    def test_context_drift_requires_a_new_read(self):
+        self.create_overlay()
+        args = ['full', 'bounded', '--accepted', *PLAN, *CODE, '--engineer', '--host-stage', 'fixer',
+                '--write-basis', 'reviewed']
+        context, _ = self.read_context('fixer')
+        snapshot = self.snapshot_for('fixer', context)
+        original = self.run_route(*args, snapshot=snapshot)
+        for rel in ('README.md', 'domains/core.md', 'domains/render-gpu.md', 'agents/fixer.md'):
+            path = self.overlay / rel
+            before = path.read_bytes()
+            path.write_bytes(before + b' changed')
+            self.run_route(*args, snapshot=snapshot, refused=True)
+            path.write_bytes(before)
+            self.assertEqual(self.run_route(*args, snapshot=snapshot), original)
+        (self.overlay / 'agents/planner.md').write_bytes(b'unrelated')
+        self.assertEqual(self.run_route(*args, snapshot=snapshot), original)
+        (self.overlay / 'agents/fixer.md').unlink()
+        self.run_route(*args, snapshot=snapshot, refused=True)
+        fresh, files = self.read_context('fixer')
+        self.assertNotIn('maw/project-context/agents/fixer.md', files)
+        self.run_route(*args, snapshot=self.snapshot_for('fixer', fresh))
+        (self.overlay / 'domains/core.md').unlink()
+        self.run_route(*args, snapshot=self.snapshot_for('fixer', fresh), refused=True)
+
+    def test_host_planner_is_scoped_to_task_worktree_and_triggered_domains(self):
+        self.create_overlay()
+        args = ['full', 'bounded', '--engineer', '--accepted', 'premise-challenge', '--host-stage', 'planner']
+        ctx, files = self.read_context('planner', extra=['extra'])
+        self.assertIn('maw/project-context/domains/extra.md', files)
+        snap = self.snapshot_for('planner', ctx)
+        self.run_route(*args, snapshot=snap)
+        self.run_route(*args, snapshot=self.snapshot_for('planner', dict(ctx, extra_domains=[])), refused=True)
+        (self.overlay / 'domains/extra.md').write_bytes(b'modified')
+        self.run_route(*args, snapshot=snap, refused=True)
+        self.spec('# Task with no declared domains\n')
+        ctx, files = self.read_context('planner')
+        self.assertFalse(any('/domains/' in key for key in files))
+        snap = self.snapshot_for('planner', ctx)
+        self.run_route(*args, snapshot=snap)
+        shutil.copytree(self.task, self.task.parent / 'TASK-008')
+        self.run_route(*args, snapshot=dict(snap, task='TASK-008'), refused=True)
+        shutil.copytree(self.root / 'maw', self.root / 'other/maw')
+        other, _ = self.read_context('planner', root=self.root / 'other')
+        self.run_route(*args, snapshot=self.snapshot_for('planner', other), refused=True)
+        self.spec('# Task with amended text\n')
+        self.run_route(*args, snapshot=snap, refused=True)
+
+    def test_explicit_domain_needs_the_worktree_overlay(self):
+        self.spec('Domains: core\n')
+        result = subprocess.run([sys.executable, '-I', str(HELPER), 'host-page', self.system_sha,
+                                 'TASK-007', 'implementer', CONTEXT_ID, '1'], cwd=self.root, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b'')
+
+    def test_context_is_bound_to_the_installed_role_and_system(self):
+        installed = self.root / 'copy with spaces' / 'maw-execute-task'
+        shutil.copytree(HELPER.parent.parent, installed)
+        helper = installed / 'scripts/stage-system.py'
+        route = installed / 'scripts/adaptive-route.py'
+        args = ['full', 'bounded', '--engineer', '--accepted', 'premise-challenge', '--host-stage',
+                'planner', '--context-id', CONTEXT_ID]
+        def admit(ctx):
+            return subprocess.run([sys.executable, '-I', str(route), *args], cwd=self.root,
+                                  input=json.dumps(self.snapshot_for('planner', ctx)).encode(),
+                                  capture_output=True)
+
+        self.assertNotEqual(admit(self.read_context('planner')[0]).returncode, 0)
+        ctx, _ = self.read_context('planner', helper=helper)
+        self.assertEqual(admit(ctx).returncode, 0)
+        for rel in ('scripts/engineering_character.md', 'agents/planner.md'):
+            path = installed / rel
+            original = path.read_bytes()
+            path.write_bytes(original.replace(b' ', b'  ', 1))
+            self.assertNotEqual(admit(ctx).returncode, 0)
+            path.write_bytes(original)
+            self.assertEqual(admit(ctx).returncode, 0)
+
+    def test_host_context_refuses_unreadable_or_ambiguous_inputs_before_output(self):
+        self.create_overlay()
+        def refused(task='TASK-007', page='1', role='planner'):
+            r = subprocess.run([sys.executable, '-I', str(HELPER), 'host-page', self.system_sha,
+                                task, role, CONTEXT_ID, page], cwd=self.root, capture_output=True)
+            self.assertNotEqual(r.returncode, 0, r.stdout[:80])
+            self.assertEqual(r.stdout, b'')
+        refused(task='../TASK-007')
+        refused(role='qa')
+        refused(page='0')
+        refused(page='9000')
+        for invalid in ('../README', 'missing', 'core,', 'core\nDomains: render-gpu'):
+            self.spec('Domains: ' + invalid)
+            refused()
+        self.spec('Domains: core')
+        f = self.overlay / 'README.md'
+        for data in (b'', b'\xff', b' \n'):
+            f.write_bytes(data)
+            refused()
+        f.unlink()
+        refused()
 
     def test_existing_full_can_narrow_only_on_verified_local_scope(self):
         self.assertEqual(self.run_route('full', 'local')['mode'], 'small-fix')

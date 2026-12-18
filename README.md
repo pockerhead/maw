@@ -71,7 +71,7 @@ Not every task needs the whole pipeline.
 | `brainstorm` | Clarifier → Premise Challenge → Planner → Plan Review ×2 | Exploring approaches before writing code | 100–180k | $0.4–1.2 |
 | `deep-research` | Premise Challenge → Planner (web search) → Plan Review ×2 | Comparing solutions, auditing approaches | 80–150k | $0.3–1 |
 
-These are the default routes. For [adaptive sequential routing](docs/USAGE.md#adaptive-sequential-routing), set `"adaptive_sequential": true` in `maw/settings.json`. MAW reassesses existing tasks too, runs one role at a time and keeps independent code review and QA. Add `"orchestrator_role": "engineer"` to let the current session plan, implement and fix eligible changes itself. The table does not estimate adaptive costs.
+These are the default routes. For [adaptive sequential routing](docs/USAGE.md#adaptive-sequential-routing), set `"adaptive_sequential": true` in `maw/settings.json`. MAW reassesses existing tasks too, runs one role at a time and keeps independent code review and QA. Add `"orchestrator_role": "engineer"` to let the current session plan, implement and fix eligible changes itself. Before each assignment the host reads the role and [project context](docs/PROJECT_CONTEXT.md) in pages. Missing page confirmations stop the assignment. The table does not estimate adaptive costs.
 
 The rule of thumb: if shipping a bug costs more than running the pipeline, use MAW. Opus costs more; Codex stages are billed by your Codex plan. Cost details: [docs/USAGE.md](docs/USAGE.md#cost).
 

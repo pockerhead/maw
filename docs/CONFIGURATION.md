@@ -45,7 +45,7 @@ Absent or `false` keeps the original four routes; other types are invalid. This 
 { "adaptive_sequential": true, "orchestrator_role": "engineer" }
 ```
 
-`engineer` without adaptive routing, unknown values and non-boolean routing settings stop before setup. This uses the already running model and effort, not a model switch. Host work shares the main conversation. Applicable task profile overrides, explicit stage profiles or launchers, a non-host route, a fixed chain, isolation requirements or an unverifiable host profile keep that work delegated. Permission, transfer, budget and cost approvals still apply. See [eligibility and examples](USAGE.md#host-engineering).
+`engineer` without adaptive routing, unknown values and non-boolean routing settings stop before setup. This uses the already running model and effort, not a model switch. Host work shares the main conversation. The host must load the role and [project context](PROJECT_CONTEXT.md) for each assignment, including when `shared_memory` is off. This requires no extra setting. Applicable task profile overrides, explicit stage profiles or launchers, a non-host route, a fixed chain, isolation requirements or an unverifiable host profile keep that work delegated. Permission, transfer, budget and cost approvals still apply. See [eligibility and examples](USAGE.md#host-engineering).
 
 For example, to leave author seats eligible while explicitly configuring only the reviewer, a project can use these fields alongside its existing provider defaults:
 

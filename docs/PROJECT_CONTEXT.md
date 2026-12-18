@@ -16,7 +16,13 @@ If `maw/project-context/` does not exist, the pipeline behaves byte-for-byte as 
 
 A native named subagent starts with a fresh conversation and no parent history, but it does receive the loaded `CLAUDE.md` hierarchy, memory, and a git-status snapshot. The parent's task artifacts, PCTX overlay, and conversation still do not reach it, so dynamic inputs must be injected or read from explicit disk paths; `@`-imports are not a task-context transport. External spawns retain explicit ambient-context suppression. Project context is normative as **law to satisfy, not a claim to audit** — review agents verify the code satisfies it; whether the law itself is right is decided outside the pipeline agents. Agents never edit the overlay: they append dated entries to that task's `PCTX_PROPOSALS.md`. A human folds them with `/maw-context --review` (the default, `pctx_fold: "manual"`), or, with `pctx_fold: "auto"`, the orchestrator folds the finishing task's proposals at wrap-up into `domains/` and `agents/` only; README is never auto-written.
 
-This is reduced, human-authored machinery — a hand-written catalog and human-declared `Domains:`, no resolution engine, no includes, and one mechanical gate: the overflow check (`pctx-sleep.sh check`, limits from `maw/settings.json`). The base change is the orchestrator plus the `maw-context`/`maw-tasks` skills; the overlay seam never modifies the agent prompts.
+The catalog and `Domains:` header are human decisions. `pctx-sleep.sh check` reports size overflows using the limits in `maw/settings.json`. Agent bodies stay generic.
+
+### Host engineering
+
+When the orchestrator takes a planner, implementer or fixer assignment, it reads the installed engineering block and raw role, then the active checkout's README, declared domains and optional guidance for that role. A matching catalog trigger adds the relevant domain. A project with no overlay and no requested domains uses just the two installed sources. Missing requested modules or a missing README in an existing overlay stop host admission.
+
+The [host procedure](../skills/maw-execute-task/SKILL.md#host-engineering) checks markers at the beginning, middle and end of each bounded page. This catches skipped pages and head/tail previews that drop the middle marker. A visible omission anywhere requires a fresh read even if the markers survived. The route journal records source names, page count and a digest. The texts and codes stay in the host session.
 
 ## Tags, archive and the sleep pass
 

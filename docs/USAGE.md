@@ -62,6 +62,8 @@ With both [engineering settings](CONFIGURATION.md) enabled, the active session c
 - **Bounded defect:** independent premise check → host writes `PLAN.md` → independent plan review (second review unless the normal exemption applies) → host implements → independent code review → host handles assigned findings → fresh QA. If QA calls for an authorized repair, a fresh fixer and fresh QA take it. No self-approval.
 - **Critical change:** the host records its candidate and a check privately before seeing the independent planner's solution. Compare the two against primary evidence. Both plan reviews and separate workers remain mandatory before the relevant code can ship. A later discovery of a critical boundary also prevents host writes on resume.
 
+Before taking any author role, the host reads the installed engineering instructions, raw role and applicable [project context](PROJECT_CONTEXT.md) one page at a time. It checks all page confirmations before starting and repeats the check before editing product files. A truncated page must be read again. A new role or resume requires a fresh read. The confirmations concern delivery. They cannot establish that the model understood every rule.
+
 The host can choose a fresh worker when the context is too large; long sliced implementations remain delegated. Before a host write, the route helper checks a snapshot of the task, accepted inputs and named product paths. On drift the host must stop and reconcile. This check is not a filesystem sandbox or proof that the author found all consumers. `route.jsonl` records who did what. `metrics.md` marks host attempts separately, with unavailable usage as `n/a`. The parent transcript is never copied into the task folder.
 
 ### When one operation cannot run

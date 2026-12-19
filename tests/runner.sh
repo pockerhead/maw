@@ -21,6 +21,7 @@ USERPROFILE=$("$py" -I -c 'from pathlib import Path; import sys; print(Path(sys.
 export HOME USERPROFILE
 "$py" -I "$repo/tests/adaptive_route_test.py"
 "$py" -I "$repo/tests/spawn_ticket_test.py"
+"$py" -I "$repo/tests/install_instructions_test.py"
 ticket() { "$py" -I "$repo/skills/maw-execute-task/scripts/spawn-ticket.py" "$test_root" TASK-123 "$@"; }
 count=0
 expect_exit() {
@@ -534,6 +535,9 @@ chmod +x "$test_root/mock-bin/curl"
     expect_exit 0 env MOCK_FAIL=0 sh "$repo/install.sh" --codex
     [ "$(wc -l < "$MOCK_CALLS")" -eq 2 ]
     cmp "$validator" "$installed"
+    grep -Fq '.agents/skills/maw-execute-task/SKILL.md' AGENTS.md
+    [ ! -e CLAUDE.md ]
+    printf 'keep project rules\n' > AGENTS.md
     cmp "$repo/skills/maw-execute-task/scripts/adaptive-route.py" .agents/skills/maw-execute-task/scripts/adaptive-route.py
     cmp "$repo/skills/maw-execute-task/scripts/spawn-ticket.py" .agents/skills/maw-execute-task/scripts/spawn-ticket.py
     for failure in 35 60; do
@@ -543,6 +547,7 @@ chmod +x "$test_root/mock-bin/curl"
         expected=1; [ "$failure" -ne 35 ] || expected=3
         [ "$(wc -l < "$MOCK_CALLS")" -eq "$expected" ]
         grep -qx 'previous install' "$installed"
+        [ "$(cat AGENTS.md)" = 'keep project rules' ]
     done
     printf '%s\n' "$count" > "$test_root/remote-count"
 )

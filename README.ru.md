@@ -25,16 +25,9 @@ MAW — набор скиллов, который проводит задачу 
 curl -fsSL https://raw.githubusercontent.com/pockerhead/maw/main/install.sh | sh
 ```
 
-Установщик находит `claude` и `codex` и настраивает MAW для каждого найденного. На Windows запускайте из Git Bash. **После установки перезапустите Codex**: он находит скиллы репозитория только при старте. Claude Code подхватывает новые скиллы и сабагентов в текущей сессии.
+Установщик определяет, есть ли Claude Code и Codex. Для Claude Code он добавляет короткий блок MAW в начало `CLAUDE.md` проекта, для Codex — в `AGENTS.md`. Перед нетривиальными изменениями ведущая сессия читает правила MAW, в том числе в [режиме инженера](docs/USAGE.md#host-engineering). Настройки подтверждений сохраняются. Чтобы оставить оба файла без изменений, передайте `--no-instructions`.
 
-Для Claude Code добавьте скиллы в `CLAUDE.md` проекта:
-
-```markdown
-## Skills
-@.claude/skills/maw-execute-task/SKILL.md
-@.claude/skills/maw-tasks/SKILL.md
-@.claude/skills/maw-context/SKILL.md
-```
+Запускайте установщик из корня проекта (на Windows через Git Bash). После установки начните новую сессию.
 
 Потом опишите работу и запустите:
 

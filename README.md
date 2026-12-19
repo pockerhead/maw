@@ -25,16 +25,9 @@ MAW is a set of skills that runs a coding task through a chain of independent ag
 curl -fsSL https://raw.githubusercontent.com/pockerhead/maw/main/install.sh | sh
 ```
 
-The installer finds `claude` and `codex` and sets MAW up for each one it finds. On Windows, run it from Git Bash. **Restart Codex afterwards**: it discovers repository skills only at startup. Claude Code picks up the new skills and subagents within the running session.
+The installer detects Claude Code and Codex. It adds a short MAW block near the start of the project's `CLAUDE.md` for Claude Code and `AGENTS.md` for Codex. The lead session reads the applicable skill for nontrivial changes, including in [engineer mode](docs/USAGE.md#host-engineering). Existing approval rules still apply. Use `--no-instructions` to leave both files untouched.
 
-For Claude Code, add the skills to your project's `CLAUDE.md`:
-
-```markdown
-## Skills
-@.claude/skills/maw-execute-task/SKILL.md
-@.claude/skills/maw-tasks/SKILL.md
-@.claude/skills/maw-context/SKILL.md
-```
+Run the installer from the project root (Git Bash on Windows). Start a new session to pick up the instructions.
 
 Then describe the work and run it:
 

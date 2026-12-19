@@ -11,6 +11,7 @@
 #   --with-hooks   also install and wire the maw-reason enforcement gate
 #                  (implies --with-reason)
 #   --with-selfreview  install maw-selfreview and its pre-commit gate (Claude only)
+#   --no-instructions  leave project AGENTS.md and CLAUDE.md untouched
 set -e
 
 REPO="https://raw.githubusercontent.com/pockerhead/maw/main"
@@ -31,6 +32,7 @@ INSTALL_CODEX=0
 WITH_HOOKS=0
 WITH_REASON=0
 WITH_SELFREVIEW=0
+WRITE_INSTRUCTIONS=1
 TARGET_GIVEN=0
 for arg in "$@"; do
   case "$arg" in
@@ -39,8 +41,9 @@ for arg in "$@"; do
     --all)         INSTALL_CLAUDE=1; INSTALL_CODEX=1; TARGET_GIVEN=1 ;;
     --with-reason) WITH_REASON=1 ;;
     --with-selfreview) WITH_SELFREVIEW=1 ;;
+    --no-instructions) WRITE_INSTRUCTIONS=0 ;;
     --with-hooks)  WITH_HOOKS=1; WITH_REASON=1 ;;
-    *) echo "Unknown flag: $arg (use --claude | --codex | --all [--with-reason] [--with-selfreview] [--with-hooks])" >&2; exit 1 ;;
+    *) echo "Unknown flag: $arg (use --claude | --codex | --all [--with-reason] [--with-selfreview] [--with-hooks] [--no-instructions])" >&2; exit 1 ;;
   esac
 done
 if [ $TARGET_GIVEN -eq 0 ]; then
@@ -131,6 +134,18 @@ if [ $WITH_SELFREVIEW -eq 1 ]; then
   fetch "hooks/maw-selfreview-gate.sh" "$TMP/maw-selfreview-gate.sh"
 fi
 
+py=${MAW_PYTHON:-python}
+if [ -z "${MAW_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then py=python3; fi
+
+project_instructions() {
+  "$py" -I "$TMP/install-instructions.py" "$INSTALL_CODEX" "$INSTALL_CLAUDE" "$@"
+}
+if [ "$WRITE_INSTRUCTIONS" -eq 1 ]; then
+  fetch "install-instructions.py" "$TMP/install-instructions.py"
+  # Validate both targets before touching either surface. Only keep a fingerprint.
+  instructions_before=$(project_instructions)
+fi
+
 install_surface() {
   # $1 = surface root for skills (.claude/skills or .agents/skills)
   root="$1"
@@ -164,8 +179,6 @@ if [ $INSTALL_CLAUDE -eq 1 ]; then
   # a failure mid-generation leaves the target directories untouched.
   mkdir -p "$TMP/claude-agents"
   native_prefix="$TMP/native-prefix.md"
-  py=${MAW_PYTHON:-python}
-  if [ -z "${MAW_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then py=python3; fi
   : > "$TMP/empty-prefix.md"
   if [ -L .claude ] || [ -L .claude/agents ]; then
     echo 'Native MAW stages disabled: .claude/agents must not be a symlink.' >&2
@@ -332,6 +345,9 @@ stem_total=$agent_count
 total=$((stem_total * effort_count))
 
 echo "Installed:"
+if [ "$WRITE_INSTRUCTIONS" -eq 1 ]; then
+  project_instructions --apply "$instructions_before"
+fi
 if [ $INSTALL_CLAUDE -eq 1 ]; then
   echo "  .claude/skills/{maw-execute-task,maw-tasks,maw-context,maw-update}/SKILL.md"
   echo "  .claude/skills/maw-execute-task/agents/*.md     ($agent_count stage bodies + explorer)"
@@ -398,8 +414,7 @@ echo "capability catalog (e.g. claude haiku caps at high; codex gpt-5.5 caps at"
 echo "xhigh). Invalid pairs stop with a report - nothing silently downgrades."
 if [ $INSTALL_CLAUDE -eq 1 ]; then
   echo ""
-  echo "Claude Code picks up the new skills and subagents within the running session;"
-  echo "restart it only if .claude/ sits under an --add-dir directory."
+  echo "Start a new Claude Code session to load project instructions and updated roles."
 fi
 if [ $INSTALL_CODEX -eq 1 ]; then
   echo "Restart Codex so the repository skills are discovered."
